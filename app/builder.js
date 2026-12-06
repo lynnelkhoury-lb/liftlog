@@ -137,6 +137,7 @@ function renderBuilder(key) {
   view.innerHTML = `
     <div class="day-head"><div class="eyebrow">${single ? 'One-off workout' : 'Program builder'}</div>
       <div class="large-title" style="margin-top:2px">${esc(p.name || (single ? 'New workout' : 'New program'))}</div>
+      ${draft.notice ? `<div class="notice info" style="margin:10px 0 4px">${esc(draft.notice)}</div>` : ''}
       <div class="muted small">${single ? 'Save it once, then log it whenever you do it. Repeats are tracked like program weeks.' : 'Design the weeks, workouts and exercises. You can edit it any time; logged data is kept.'}</div></div>
     <div class="card">
       ${fld('Name', 'data-bp="name" placeholder="' + (single ? 'e.g. Calisthenics full body (YouTube)' : 'e.g. Program 8') + '"', p.name, 'required')}
@@ -213,7 +214,7 @@ function saveDraft() {
   if (isNew) {
     p.id = (single ? 's' : 'u') + rid();
     p.order = single ? 0 : Math.max(0, ...programs().map(x => x.order || 0)) + 1;
-    p.source = single ? 'One-off workout' : 'Created in app';
+    p.source = p.source || (single ? 'One-off workout' : 'Created in app');
     p.custom = true; p.addedAt = today();
     S.programs.push(p);
     if (!single) { S.settings.currentProgram = p.id; delete S.settings.weekByProgram[p.id]; }

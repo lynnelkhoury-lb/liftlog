@@ -714,9 +714,9 @@ function renderEmpty() {
   view.innerHTML = `<div class="large-title">Hi${S.profile.name ? ', ' + esc(S.profile.name.split(' ')[0]) : ''}</div>
     <div class="card empty" style="margin-top:16px"><div class="empty-ic">${icon('clipboard', 28)}</div>
       <h3 style="color:var(--text)">No programs yet</h3>
-      <p>Build your own program, or import a program file from your trainer (or a backup).</p>
+      <p>Build your own program, or import your trainer’s PDF (or a Lift Log backup file).</p>
       <button class="btn" data-act="new-program">+ Create a program</button>
-      <div style="height:8px"></div><button class="btn secondary" data-act="import">Import program file</button></div>
+      <div style="height:8px"></div><button class="btn secondary" data-act="import">Import PDF or file</button></div>
     ${singlesSection()}`;
 }
 
@@ -1310,8 +1310,8 @@ document.addEventListener('click', ev => {
       if (on) { if (prog(decodeURIComponent(pid)).kind !== 'single') S.settings.weekByProgram[pid] = +week; location.hash = '#/'; } else renderDay(decodeURIComponent(pid), +week, did);
       break;
     }
-    case 'new-program': location.hash = '#/build/new'; break;
-    case 'new-single': location.hash = '#/build/new-single'; break;
+    case 'new-program': draft = null; if (location.hash === '#/build/new') route(); else location.hash = '#/build/new'; break;
+    case 'new-single': draft = null; if (location.hash === '#/build/new-single') route(); else location.hash = '#/build/new-single'; break;
     case 'open-single': openWorkoutSheet(t.dataset.id); break;
     case 'start-single': startSession(t.dataset.id); break;
     case 'session-date': changeSessionDate(t.dataset.id, t.dataset.n); break;
@@ -1421,6 +1421,7 @@ document.addEventListener('input', ev => {
 $('#fileInput').addEventListener('change', async ev => {
   const f = ev.target.files[0]; ev.target.value = '';
   if (!f) return;
+  if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') return importPdf(f);
   try { importData(JSON.parse(await f.text())); } catch (e) { alert('Could not import: ' + e.message); }
 });
 
