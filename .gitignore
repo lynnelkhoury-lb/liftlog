@@ -1,0 +1,11 @@
+# This repository is PUBLIC. Allow-list: everything is ignored unless listed below.
+# Kept private (never committed): trainer PDFs, Word notes, data/ (personal history,
+# backups, test login), tools/build-data.js (contains the trainer's programs), .claude/.
+/*
+!/.gitignore
+!/.github/
+!/README.md
+!/app/
+!/supabase/
+!/tools/
+/tools/build-data.js
