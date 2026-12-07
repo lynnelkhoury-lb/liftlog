@@ -320,6 +320,10 @@ body.timer-on .day-footer { bottom: calc(166px + var(--safe-b)); }
 .timer-row { display: flex; align-items: center; gap: 10px; }
 .timer-label { color: var(--muted); font-size: 14px; font-weight: 600; }
 .timer-time { flex: 1; font: 700 32px/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.sound-opt { gap: 8px; }
+.sound-pick { display: flex; align-items: center; gap: 12px; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: 4px 0; min-height: 44px; cursor: pointer; }
+.sound-dot { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 2px solid var(--surface-3); }
+.sound-opt.on .sound-dot { border: 6px solid var(--accent); }
 .timer-sound { width: 40px; height: 40px; background: transparent; color: var(--muted); }
 .timer-sound.muted { color: var(--faint); }
 .timer.done { border-color: rgba(76, 195, 138, .45); }

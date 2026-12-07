@@ -1,5 +1,5 @@
 ﻿// Network-first service worker: always tries to get the newest app version, falls back to cache offline.
-const CACHE = 'liftlog-v12';
+const CACHE = 'liftlog-v13';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'api.js', 'icons.js', 'trainstyle.js', 'builder.js', 'expicker.js', 'pdfimport.js', 'export.js', 'app.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

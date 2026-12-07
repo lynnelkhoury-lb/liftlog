@@ -1104,6 +1104,13 @@ function renderAccount() {
         || '<div class="muted small" style="padding:14px 0">No programs yet.</div>'}
     </div>
 
+    <div class="section"><span class="eyebrow">Rest timer</span></div>
+    <div class="card flush">
+      <div class="list-item"><div class="grow"><div style="font-weight:600">End-of-rest sound</div>
+        <div class="muted small">${timerSoundOn() ? esc(TIMER_SOUNDS[timerTone()].name) : 'Muted (vibrate only)'} · this device</div></div>
+        <button class="chip" data-act="pick-timer-sound">Change</button></div>
+    </div>
+
     <div class="section"><span class="eyebrow">Data</span></div>
     <div class="card">
       <div class="muted small" style="margin-bottom:12px">${programs().length} programs · ${singles().length} one-off workouts · ${nLogs} logged exercises · ${Object.keys(S.done).length} workouts done. ${Backend.remote ? 'Saved to your private cloud account.' : 'Saved in this browser.'}</div>
@@ -1131,7 +1138,30 @@ function sheet(html, onSubmit) {
   const first = bg.querySelector('input,select,textarea'); if (first && !/Mobi/.test(navigator.userAgent)) first.focus();
   return close;
 }
-const opt = (list, cur) => `<option value="">—</option>` + list.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
+function pickTimerSound() {
+  const rows = () => [...Object.entries(TIMER_SOUNDS).map(([k, s]) => [k, s.name, s.hint]), ['off', 'Silent', 'Vibrate only']].map(([k, name, hint]) => {
+    const on = timerSoundOn() ? timerTone() === k : k === 'off';
+    return `<div class="list-item sound-opt${on ? ' on' : ''}">
+      <button class="grow sound-pick" data-tone="${k}" aria-pressed="${on}"><span class="sound-dot" aria-hidden="true"></span>
+        <span><span style="font-weight:600;display:block">${esc(name)}</span><span class="muted small">${esc(hint)}</span></span></button>
+      ${k === 'off' ? '' : `<button class="icon-btn" data-preview="${k}" aria-label="Play ${esc(name)}">${icon('play', 18)}</button>`}</div>`;
+  }).join('');
+  sheet(`<h2 style="margin-bottom:4px">End-of-rest sound</h2>
+    <p class="muted small" style="margin:0 0 12px">Plays when your rest is over. Tap the play button to hear it.</p>
+    <div class="card flush sound-list">${rows()}</div>
+    <button class="btn" data-close style="margin-top:14px">Done</button>`);
+  const list = $('.sound-list');
+  list.addEventListener('click', ev => {
+    const pv = ev.target.closest('[data-preview]'), pk = ev.target.closest('[data-tone]');
+    if (pv) { unlockAudio(); playTimerSound(pv.dataset.preview); return; }
+    if (!pk) return;
+    const k = pk.dataset.tone;
+    if (k === 'off') localStorage.setItem(SOUND_KEY, 'off');
+    else { localStorage.setItem(SOUND_KEY, 'on'); localStorage.setItem(TONE_KEY, k); unlockAudio(); playTimerSound(k); }
+    list.innerHTML = rows(); renderSoundBtn(); if (location.hash.startsWith('#/account')) renderAccount();
+  });
+}
+const opt = (list, cur) =>`<option value="">—</option>` + list.map(x => `<option ${x === cur ? 'selected' : ''}>${esc(x)}</option>`).join('');
 function editProfile() {
   const p = S.profile;
   sheet(`<h2 style="margin-bottom:14px">Edit profile</h2>
@@ -1370,6 +1400,7 @@ document.addEventListener('click', ev => {
       break;
     }
     case 'edit-profile': editProfile(); break;
+    case 'pick-timer-sound': pickTimerSound(); break;
     case 'log-bw': logBodyweight(); break;
     case 'del-bw': if (confirm('Delete this weight entry?')) { S.bodyweight = S.bodyweight.filter(b => b.date !== t.dataset.date); save(); renderAccount(); } break;
     case 'set-current': S.settings.currentProgram = t.dataset.id; save(); renderAccount(); break;
@@ -1476,16 +1507,42 @@ function buzz(pattern) {
   let t = 0;
   pattern.forEach((ms, i) => { if (i % 2 === 0) for (let k = 0; k < ms; k += 120) setTimeout(hapticTick, t + k); t += ms; });
 }
-function countTick() {  // last 3 seconds
-  if (timerSoundOn() && audioCtx) tone(660, 0, 0.12, 0.35, 'sine');
+// struck note: instant attack, natural fade (sounds like a bell/mallet, not a buzzer)
+function pluck(freq, at, decay, vol, partials = [[1, 1]]) {
+  const t0 = audioCtx.currentTime + at, g = audioCtx.createGain();
+  g.connect(audioCtx.destination);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
+  partials.forEach(([mult, amp]) => {
+    const o = audioCtx.createOscillator(), pg = audioCtx.createGain();
+    o.type = 'sine'; o.frequency.value = freq * mult; pg.gain.value = amp;
+    o.connect(pg); pg.connect(g); o.start(t0); o.stop(t0 + decay + 0.05);
+  });
+}
+// end-of-rest sounds, chosen per device in Account
+const TIMER_SOUNDS = {
+  chime: { name: 'Soft chime', hint: 'Two gentle notes', play: () => { pluck(659, 0, 1.4, 0.32, [[1, 1], [2, 0.15]]); pluck(988, 0.28, 1.8, 0.3, [[1, 1], [2, 0.12]]); } },
+  bell: { name: 'Bell', hint: 'One warm strike', play: () => pluck(523, 0, 2.6, 0.34, [[1, 1], [2.76, 0.18], [5.4, 0.06]]) },
+  marimba: { name: 'Marimba', hint: 'Two soft wooden notes', play: () => { pluck(523, 0, 0.6, 0.4, [[1, 1], [4, 0.1]]); pluck(784, 0.18, 0.8, 0.38, [[1, 1], [4, 0.1]]); } },
+  rise: { name: 'Rise', hint: 'Three notes going up', play: () => [523, 659, 784].forEach((f, i) => pluck(f, i * 0.16, 1.1, 0.28, [[1, 1], [2, 0.1]])) },
+  classic: { name: 'Classic beep', hint: 'Loud, repeats 3 times', loud: true, play: () => [0, 0.7, 1.4].forEach(d => { tone(988, d, 0.22, 0.75); tone(1319, d + 0.24, 0.32, 0.75); }) },
+};
+const TONE_KEY = 'liftlog:timer-tone';
+const timerTone = () => TIMER_SOUNDS[localStorage.getItem(TONE_KEY)] ? localStorage.getItem(TONE_KEY) : 'chime';
+function countTick() {  // last 3 seconds: a quiet tick (the classic sound keeps its beeps)
+  if (timerSoundOn() && audioCtx) {
+    if (TIMER_SOUNDS[timerTone()].loud) tone(660, 0, 0.12, 0.35, 'sine');
+    else pluck(1320, 0, 0.09, 0.07);
+  }
   buzz([40]);
 }
+function playTimerSound(key) {
+  if (!audioCtx) return;
+  if (audioCtx.state !== 'running') audioCtx.resume();
+  try { TIMER_SOUNDS[key].play(); } catch (e) { /* no audio */ }
+}
 function ring() {
-  if (timerSoundOn() && audioCtx) {
-    if (audioCtx.state !== 'running') audioCtx.resume();
-    // three double-chimes, about 2 seconds: loud enough to hear over gym music
-    [0, 0.7, 1.4].forEach(d => { tone(988, d, 0.22, 0.75); tone(1319, d + 0.24, 0.32, 0.75); });
-  }
+  if (timerSoundOn()) playTimerSound(timerTone());
   buzz([400, 150, 400, 150, 400]);
 }
 async function keepAwake(on) {
