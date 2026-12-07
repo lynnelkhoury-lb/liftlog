@@ -320,6 +320,8 @@ body.timer-on .day-footer { bottom: calc(166px + var(--safe-b)); }
 .timer-row { display: flex; align-items: center; gap: 10px; }
 .timer-label { color: var(--muted); font-size: 14px; font-weight: 600; }
 .timer-time { flex: 1; font: 700 32px/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.timer-sound { width: 40px; height: 40px; background: transparent; color: var(--muted); }
+.timer-sound.muted { color: var(--faint); }
 .timer.done { border-color: rgba(76, 195, 138, .45); }
 .timer.done .timer-time { color: var(--good); }
 .toast {

@@ -1319,8 +1319,9 @@ document.addEventListener('click', ev => {
     case 'program-menu': programMenu(t.dataset.id); break;
     case 'trainer-export': openExport({ pid: t.dataset.pid, week: t.dataset.week ? +t.dataset.week : null, did: t.dataset.did || null }); break;
     case 'timer': unlockAudio(); startTimer(+t.dataset.sec); break;
-    case 'timer-add': timer.end += 15000; timer.total += 15; tick(); break;
+    case 'timer-add': if (timer.beeped) startTimer(15); else { timer.end += 15000; timer.total += 15; timer.counted = -1; tick(); } break;
     case 'timer-stop': stopTimer(); break;
+    case 'timer-sound': localStorage.setItem(SOUND_KEY, timerSoundOn() ? 'off' : 'on'); renderSoundBtn(); if (timerSoundOn()) { unlockAudio(); countTick(); } break;
     case 'use-rec': {
       const [pid, week, did, eid] = card.dataset.key.split('|');
       const p = prog(pid), day = daysFor(p, +week).find(d => d.id === did), ex = day.exercises.find(x => x.id === eid);
@@ -1426,39 +1427,107 @@ $('#fileInput').addEventListener('change', async ev => {
 });
 
 // =====================================================================================
-// Rest timer
+// Rest timer: rings + vibrates when rest is over.
+// iPhone notes: Safari has no vibration API, so a haptic tick is triggered through an iOS 18+
+// switch control instead (Android uses navigator.vibrate). Sound needs the AudioContext to be
+// unlocked by a tap (starting the timer does that), and the screen is kept awake while resting
+// because iOS pauses web apps when the phone locks.
 // =====================================================================================
-const timer = { end: 0, total: 0, iv: null, beeped: false };
-let audioCtx = null;
+const timer = { end: 0, total: 0, iv: null, beeped: false, counted: -1 };
+let audioCtx = null, wakeLock = null;
+const SOUND_KEY = 'liftlog:timer-sound';
+const timerSoundOn = () => localStorage.getItem(SOUND_KEY) !== 'off';
 function unlockAudio() {
-  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) { /* none */ }
+  try {
+    // short alert sounds: mix with (and duck) music instead of stopping it
+    if (navigator.audioSession) navigator.audioSession.type = 'transient';
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state !== 'running') audioCtx.resume();
+    // play one silent sample inside the tap so iOS fully unlocks output
+    const b = audioCtx.createBuffer(1, 1, 22050), s = audioCtx.createBufferSource();
+    s.buffer = b; s.connect(audioCtx.destination); s.start(0);
+  } catch (e) { /* no audio */ }
 }
-function beep() {
-  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
-  if (!audioCtx) return;
-  [0, 0.35, 0.7].forEach(d => {
-    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
-    const t0 = audioCtx.currentTime + d;
-    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.4, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.25);
-    o.start(t0); o.stop(t0 + 0.3);
-  });
+function tone(freq, at, len, vol = 0.6, type = 'triangle') {
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq; o.connect(g); g.connect(audioCtx.destination);
+  const t0 = audioCtx.currentTime + at;
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.015);
+  g.gain.setValueAtTime(vol, t0 + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+  o.start(t0); o.stop(t0 + len + 0.05);
+}
+// iOS 18+: toggling a native switch gives a haptic tick (no vibration API on iPhone)
+let hapticEl = null;
+function hapticTick() {
+  try {
+    if (navigator.vibrate) return;  // Android handles it with vibrate()
+    if (!hapticEl) {
+      hapticEl = document.createElement('label');
+      hapticEl.setAttribute('aria-hidden', 'true');
+      hapticEl.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;pointer-events:none';
+      hapticEl.innerHTML = '<input type="checkbox" switch tabindex="-1">';
+      document.body.appendChild(hapticEl);
+    }
+    hapticEl.click();
+  } catch (e) { /* no haptics */ }
+}
+function buzz(pattern) {
+  if (navigator.vibrate) { navigator.vibrate(pattern); return; }
+  let t = 0;
+  pattern.forEach((ms, i) => { if (i % 2 === 0) for (let k = 0; k < ms; k += 120) setTimeout(hapticTick, t + k); t += ms; });
+}
+function countTick() {  // last 3 seconds
+  if (timerSoundOn() && audioCtx) tone(660, 0, 0.12, 0.35, 'sine');
+  buzz([40]);
+}
+function ring() {
+  if (timerSoundOn() && audioCtx) {
+    if (audioCtx.state !== 'running') audioCtx.resume();
+    // three double-chimes, about 2 seconds: loud enough to hear over gym music
+    [0, 0.7, 1.4].forEach(d => { tone(988, d, 0.22, 0.75); tone(1319, d + 0.24, 0.32, 0.75); });
+  }
+  buzz([400, 150, 400, 150, 400]);
+}
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { wakeLock = null; }
+}
+function renderSoundBtn() {
+  const b = $('#timerSound'); if (!b) return;
+  const on = timerSoundOn();
+  b.innerHTML = icon(on ? 'bell' : 'bellOff', 18);
+  b.setAttribute('aria-label', on ? 'Mute timer sound' : 'Turn timer sound on');
+  b.setAttribute('aria-pressed', on ? 'false' : 'true');
+  b.classList.toggle('muted', !on);
 }
 function startTimer(sec) {
-  timer.total = sec; timer.end = Date.now() + sec * 1000; timer.beeped = false;
+  timer.total = sec; timer.end = Date.now() + sec * 1000; timer.beeped = false; timer.counted = -1;
   $('#timer').hidden = false; $('#timer').classList.remove('done'); document.body.classList.add('timer-on');
-  clearInterval(timer.iv); timer.iv = setInterval(tick, 250); tick();
+  renderSoundBtn(); keepAwake(true);
+  clearInterval(timer.iv); timer.iv = setInterval(tick, 200); tick();
 }
-function stopTimer() { clearInterval(timer.iv); $('#timer').hidden = true; document.body.classList.remove('timer-on'); }
+function stopTimer() {
+  clearInterval(timer.iv); timer.beeped = false; $('#timer').hidden = true; document.body.classList.remove('timer-on'); keepAwake(false);
+}
 function tick() {
-  const left = Math.max(0, Math.round((timer.end - Date.now()) / 1000));
+  if (timer.beeped) return;  // finished: keep showing "Go!"
+  const msLeft = timer.end - Date.now(), left = Math.max(0, Math.ceil(msLeft / 1000));
   $('#timerTime').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   $('#timerFill').style.width = `${100 - (left / timer.total) * 100}%`;
+  if (left > 0 && left <= 3 && timer.counted !== left) { timer.counted = left; countTick(); }
   if (left === 0 && !timer.beeped) {
-    timer.beeped = true; $('#timer').classList.add('done'); $('#timerTime').textContent = 'Go!'; beep();
-    setTimeout(() => { if (timer.beeped) stopTimer(); }, 5000);
+    timer.beeped = true; clearInterval(timer.iv); $('#timer').classList.add('done'); $('#timerTime').textContent = 'Go!';
+    if (msLeft > -15000) ring();  // don't ring late if the app was in the background for a while
+    setTimeout(() => { if (timer.beeped) stopTimer(); }, 8000);
   }
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || $('#timer').hidden) return;
+  if (audioCtx && audioCtx.state !== 'running') audioCtx.resume();
+  keepAwake(true);  // iOS drops the wake lock when the app is hidden
+});
 
 // =====================================================================================
 // Boot
