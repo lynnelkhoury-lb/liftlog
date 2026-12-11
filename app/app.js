@@ -714,9 +714,9 @@ function renderEmpty() {
   view.innerHTML = `<div class="large-title">Hi${S.profile.name ? ', ' + esc(S.profile.name.split(' ')[0]) : ''}</div>
     <div class="card empty" style="margin-top:16px"><div class="empty-ic">${icon('clipboard', 28)}</div>
       <h3 style="color:var(--text)">No programs yet</h3>
-      <p>Build your own program, or import your trainer’s PDF (or a Lift Log backup file).</p>
+      <p>Build your own program, or import your trainer’s PDF or Excel sheet (or a Lift Log backup file).</p>
       <button class="btn" data-act="new-program">+ Create a program</button>
-      <div style="height:8px"></div><button class="btn secondary" data-act="import">Import PDF or file</button></div>
+      <div style="height:8px"></div><button class="btn secondary" data-act="import">Import PDF, Excel or file</button></div>
     ${singlesSection()}`;
 }
 
@@ -1454,6 +1454,7 @@ $('#fileInput').addEventListener('change', async ev => {
   const f = ev.target.files[0]; ev.target.value = '';
   if (!f) return;
   if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') return importPdf(f);
+  if (/\.(xlsx|xlsm|xls|csv)$/i.test(f.name) || /spreadsheet|ms-excel|csv/.test(f.type)) return importSheet(f);
   try { importData(JSON.parse(await f.text())); } catch (e) { alert('Could not import: ' + e.message); }
 });
 

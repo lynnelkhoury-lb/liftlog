@@ -52,19 +52,29 @@ function groupLines(items) {
 }
 
 // ---------- 2. lines -> program
+// Column headers are matched by meaning, not one fixed layout, so plans laid out differently
+// (PDF or spreadsheet, any column order, extra columns) still map onto the right fields.
 const PDF_FIELDS = [
-  ['name', /^(exercise|exercises|movement|name)$/i],
-  ['sets', /^(sets?|rounds?)$/i],
-  ['reps', /^(reps?|reps?\s*\/\s*time|time|distance|reps?\s*\/\s*distance|distance\s*\/\s*reps?|duration|reps?\s*\/\s*duration)$/i],
+  ['name', /^(exercises?|exercise\s*name|movements?|movement\s*name|name|drill|lift)$/i],
+  ['setsreps', /^(sets?\s*(x|×|\/|&|and)\s*reps?|prescription|volume|sets?\s*(x|×)\s*reps?\s*\/\s*time)$/i],
+  ['sets', /^(sets?|rounds?|no\.?\s*(of\s*)?sets|#\s*(of\s*)?sets|total\s*sets)$/i],
+  ['reps', /^(reps?|repetitions|rep\s*range|#\s*(of\s*)?reps|reps?\s*per\s*set|reps?\s*\/\s*time|time|distance|reps?\s*\/\s*distance|distance\s*\/\s*reps?|duration|reps?\s*\/\s*duration|reps?\s*\/\s*sec(onds)?|target)(\s*\(.*\))?$/i],
   ['tempo', /^tempo$/i],
-  ['rest', /^rest(\s*\(.*\))?$/i],
-  ['notes', /^(notes?|cues?|comments?|coaching\s*notes?|instructions?)$/i],
+  ['rest', /^(rest|rest\s*(time|period|interval|between\s*sets)|recovery|rest\s*\/\s*recovery)(\s*\(.*\))?$/i],
+  ['load', /^(weight|load|kg|lbs?|intensity|%\s*(of\s*)?1\s*rm|%)(\s*\(.*\))?$/i],
+  ['rpe', /^(rpe|rir|effort)$/i],
+  ['notes', /^(notes?|cues?|comments?|coach(ing)?\s*notes?|coach\s*cues?|instructions?|description|technique|notes?\s*\/\s*cues?|details)$/i],
 ];
+const FIELD_KEYS = PDF_FIELDS.map(f => f[0]);
 const fieldOf = t => { for (const [f, re] of PDF_FIELDS) if (re.test(t.trim())) return f; return null; };
-const DAY_RE = /^(?:day|workout|session)\s*(\d+)\s*[:.\-–]?\s*(.*)$/i;
+const DAY_RE = /^(?:week\s*\d+\s*[,:.\-–]?\s*)?(?:day|workout|session|training\s*day)\s*(\d+)\s*[:.\-–]?\s*(.*)$/i;
+const WEEKDAY_RE = /^(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b\s*[:.\-–]?\s*(.*)$/i;
+// spreadsheet columns that carry nothing useful for a workout
+const SKIP_COL = /^(#|no\.?|order|ex\.?\s*#|video|link|url|demo|done|✓|completed?)$/i;
 const ROUNDS_RE = /\b(\d+\s*(?:to|-|–|or)\s*\d+|\d+)\s*rounds?\b/i;
 
 function headerOf(ln) {
+  if (ln.sheet) return sheetHeaderOf(ln);
   // split merged header cells like "Sets  Reps/Time" by known words, estimating each word's x
   const parts = [];
   for (const c of ln.cells) {
@@ -86,7 +96,20 @@ function headerOf(ln) {
   if (known < ln.text.replace(/\s/g, '').length * 0.6) return null;
   const seen = new Set(); return cols.sort((a, b) => a.x0 - b.x0).filter(c => !seen.has(c.field) && seen.add(c.field));
 }
+// spreadsheet header: every cell is its own column; unknown columns are kept (as notes)
+function sheetHeaderOf(ln) {
+  const cols = ln.cells.map(c => ({ field: fieldOf(c.text), label: c.text, x0: c.x0, x1: c.x1, cx: (c.x0 + c.x1) / 2 }));
+  const known = cols.filter(c => c.field);
+  if (!known.some(c => c.field === 'name') || known.length < 2 || known.length < cols.length / 2) return null;
+  const seen = new Set();
+  const out = cols.map(c => {
+    if (c.field && !seen.has(c.field)) { seen.add(c.field); return c; }
+    return SKIP_COL.test(c.label) || c.label.length > 30 ? { ...c, field: 'skip' } : { ...c, field: 'extra' };
+  });
+  out.sheet = true; return out;
+}
 function columnFor(cell, cols) {
+  if (cols.sheet) { const c = cols.find(c => Math.abs(c.x0 - cell.x0) < 1); return c ? (c.field === 'extra' ? 'extra:' + c.label : c.field) : 'skip'; }
   const nameCol = cols.find(c => c.field === 'name');
   const after = cols.filter(c => c.x0 > nameCol.x0);
   const firstValue = after[0];
@@ -119,15 +142,23 @@ function programFromPdfLines(lines, fileName) {
     for (const o of orphans) {
       let best = null, bd = Infinity;
       for (const a of anchors) { const d = Math.abs(a.y - o.y); if (d < bd) { bd = d; best = a; } }
-      if (best && bd <= o.h * 2.6) for (const [f, t] of Object.entries(o.parts)) best.frag[f].push({ y: o.y, t });
+      if (best && bd <= o.h * 2.6) for (const [f, t] of Object.entries(o.parts)) (best.frag[f] = best.frag[f] || []).push({ y: o.y, t });
       else if (o.parts.notes || o.parts.name) { const t = [o.parts.name, o.parts.notes].filter(Boolean).join(' '); day.note = [day.note, t].filter(Boolean).join(' '); }
     }
     for (const a of anchors) {
-      const pick = f => a.frag[f].sort((x, y) => x.y - y.y).map(x => x.t).join(' ').replace(/\s+/g, ' ').trim();
+      const pick = f => (a.frag[f] || []).sort((x, y) => x.y - y.y).map(x => x.t).join(' ').replace(/\s+/g, ' ').trim();
       const name = pick('name').replace(/^[•\-–\d.)\s]+(?=[A-Za-z])/, '');
       if (!name) continue;
       if (/^rest$/i.test(name)) { const r = ['Rest', cleanVal(pick('reps') || pick('rest')), cleanVal(pick('notes')).toLowerCase()].filter(Boolean).join(' '); day.note = [day.note, r].filter(Boolean).join('. '); continue; }
-      day.exercises.push({ id: '', name, sets: cleanVal(pick('sets')), reps: cleanVal(pick('reps')), rest: cleanVal(pick('rest')), tempo: cleanVal(pick('tempo')), notes: cleanVal(pick('notes')) });
+      let sets = cleanVal(pick('sets')), reps = cleanVal(pick('reps'));
+      // combined "Sets x Reps" column, e.g. "3 x 10" or "4x8-10"
+      const sr = cleanVal(pick('setsreps')), srm = sr.match(/^(\d+)\s*(?:x|×|sets?\s*of)\s*(.+)$/i);
+      if (sr && !sets && !reps) { if (srm) { sets = srm[1]; reps = srm[2].trim(); } else reps = sr; }
+      // weight / RPE / any other spreadsheet columns are kept in the notes
+      const extra = [pick('load') && `Load: ${cleanVal(pick('load'))}`, pick('rpe') && `RPE ${cleanVal(pick('rpe'))}`,
+        ...Object.keys(a.frag).filter(k => k.startsWith('extra:')).map(k => `${k.slice(6)}: ${cleanVal(pick(k))}`)].filter(Boolean);
+      const notes = [cleanVal(pick('notes')), ...extra].filter(Boolean).join(' · ');
+      day.exercises.push({ id: '', name, sets, reps, rest: cleanVal(pick('rest')), tempo: cleanVal(pick('tempo')), notes });
     }
     cols = null; anchors = []; orphans = [];
   }
@@ -136,6 +167,8 @@ function programFromPdfLines(lines, fileName) {
     const text = ln.text.trim();
     const dm = text.match(DAY_RE);
     if (dm && text.length < 60) { newDay(`Day ${dm[1]}`, dm[2].replace(/[:.\s]+$/, '')); dayLabelSeen = true; continue; }
+    const wm = text.match(WEEKDAY_RE);
+    if (wm && text.length < 60 && ln.cells.length <= 2) { newDay(wm[1][0].toUpperCase() + wm[1].slice(1).toLowerCase(), wm[2].replace(/[:.\s]+$/, '')); dayLabelSeen = true; continue; }
     const rm = !cols || !anchors.length || ln.cells.length <= 2 ? text.match(ROUNDS_RE) : null;
     if (rm && text.length < 120 && !headerOf(ln)) {
       if (day && (day.exercises.length || anchors.length)) newDay('', '');
@@ -154,23 +187,39 @@ function programFromPdfLines(lines, fileName) {
       if (day && (day.exercises.length || anchors.length) && day.kind !== 'circuit') newDay('', '');
       else if (day && (day.exercises.length || anchors.length)) newDay('', '');
       ensureDay(); finishTable(); cols = hdr;
-      if (!cols.some(c => c.field === 'sets') && !day.kind.includes('circuit') && !day._labelled) day._finisher = true;
+      if (!cols.some(c => c.field === 'sets' || c.field === 'setsreps') && !day.kind.includes('circuit') && !day._labelled) day._finisher = true;
       continue;
     }
     if (cols) {
       const parts = {};
       for (const c of ln.cells) { const f = columnFor(c, cols); parts[f] = parts[f] ? parts[f] + ' ' + c.text : c.text; }
-      const hasValue = ['sets', 'reps', 'tempo', 'rest'].some(f => parts[f]);
+      const VALUE = ['sets', 'reps', 'tempo', 'rest', 'setsreps', 'load', 'rpe'];
+      const hasValue = VALUE.some(f => parts[f]);
       // "V-Ups 20" in a two-column list arrives as one cell: split a trailing amount off the name
       if (!hasValue && parts.name && !parts.notes) {
         const m = parts.name.match(/^(.*[A-Za-z)].*?)\s+(\d[\d\s/–\-]*(?:\s*(?:sec|s|min|m|reps?|cal|km)\b)?(?:\s*\/\s*(?:side|leg|arm|each))?)$/i);
         if (m && cols.some(c => c.field === 'reps')) { parts.name = m[1]; parts.reps = m[2]; }
       }
-      if (['sets', 'reps', 'tempo', 'rest'].some(f => parts[f])) {
-        const frag = { name: [], sets: [], reps: [], tempo: [], rest: [], notes: [] };
-        for (const [f, t] of Object.entries(parts)) frag[f].push({ y: ln.y, t });
+      // a lone sentence typed in any column (e.g. under "#") is a note for the day
+      if (ln.sheet && !parts.name && !VALUE.some(f => parts[f])) { day.note = [day.note, ln.text].filter(Boolean).join('. '); continue; }
+      delete parts.skip;
+      // spreadsheet rows never wrap: a row with only a name is an exercise unless it reads like a note or a heading
+      const sentence = t => t.length > 40 || /^(rest|note|warm.?up|cool.?down|superset|circuit|block|part)\b|[.:!]$/i.test(t)
+        || (t.split(/\s+/).length >= 4 && /\b(between|each|take|repeat|after|before|until|then|minutes?|min|seconds?|secs?)\b/i.test(t));
+      const sheetNote = ln.sheet && !VALUE.some(f => parts[f]) && parts.name && sentence(parts.name);
+      if (VALUE.some(f => parts[f]) || (ln.sheet && parts.name && !sheetNote)) {
+        const frag = {};
+        for (const [f, t] of Object.entries(parts)) frag[f] = [{ y: ln.y, t }];
         anchors.push({ y: ln.y, frag });
-      } else orphans.push({ y: ln.y, h: ln.h, parts });
+      } else if (ln.sheet) { const t = [parts.name, parts.notes].filter(Boolean).join(' '); if (t) day.note = [day.note, t].filter(Boolean).join('. '); }
+      else orphans.push({ y: ln.y, h: ln.h, parts });
+      continue;
+    }
+    // spreadsheet without a header row: Name | sets | reps | rest ... worked out from the values
+    if (ln.sheet && ln.cells.length >= 2 && /[A-Za-z]/.test(ln.cells[0].text) && /^\d+$/.test(ln.cells[1].text) && looksNumeric(ln.cells[2] ? ln.cells[2].text : '')) {
+      const [nm, st, rp, ...more] = ln.cells.map(c => c.text);
+      const rest = more.length && /^\d+\s*(s|sec|secs|seconds|min|mins|m|')?$|^\d+:\d\d$/i.test(more[0]) ? more.shift() : '';
+      ensureDay().exercises.push({ id: '', name: nm.replace(/^[•\-–\d.)\s]+(?=[A-Za-z])/, ''), sets: st, reps: cleanVal(rp), rest: cleanVal(rest), tempo: '', notes: cleanVal(more.join(' · ')) });
       continue;
     }
     // no table: simple "Name 3x10" style lines
@@ -203,15 +252,19 @@ async function importPdf(file) {
   } catch (e) {
     alert('Could not read this PDF: ' + (e && e.message ? e.message : e)); return;
   }
+  openImportedDraft(prog, file.name, 'PDF');
+}
+// shared by PDF and spreadsheet import: open the result in the builder for review
+function openImportedDraft(prog, fileName, kind) {
   const days = prog.variants[0].days, exCount = days.reduce((a, d) => a + d.exercises.length, 0);
   if (!exCount) {
-    alert('No exercises were found in this PDF (it may be a scanned image). The builder will open so you can type the program in.');
+    alert(kind === 'PDF' ? 'No exercises were found in this PDF (it may be a scanned image). The builder will open so you can type the program in.' : 'No exercises were found in this spreadsheet. It needs a header row like Exercise | Sets | Reps. The builder will open so you can type the program in.');
     prog.variants[0].days = [blankDay(1)];
   }
   prog.variants[0].days.forEach(d => d.exercises.forEach(e => ['sets', 'reps', 'rest', 'tempo', 'notes'].forEach(f => { if (e[f] == null) e[f] = ''; })));
-  prog.source = 'Imported PDF: ' + file.name;
+  prog.source = (kind === 'PDF' ? 'Imported PDF: ' : 'Imported spreadsheet: ') + fileName;
   draft = { key: 'new', isNew: true, single: false, vi: 0, p: prog,
-    notice: exCount ? `Read ${days.length} workout${days.length === 1 ? '' : 's'} and ${exCount} exercises from ${file.name}. Check names, sets and reps against the PDF, then tap Create program.` : '' };
+    notice: exCount ? `Read ${days.length} workout${days.length === 1 ? '' : 's'} and ${exCount} exercises from ${fileName}. Check names, sets and reps against the ${kind}, then tap Create program.` : '' };
   if (location.hash === '#/build/new') route(); else location.hash = '#/build/new';
 }
 
