@@ -56,14 +56,14 @@ function groupLines(items) {
 // (PDF or spreadsheet, any column order, extra columns) still map onto the right fields.
 const PDF_FIELDS = [
   ['name', /^(exercises?|exercise\s*name|movements?|movement\s*name|name|drill|lift)$/i],
-  ['setsreps', /^(sets?\s*(x|×|\/|&|and)\s*reps?|prescription|volume|sets?\s*(x|×)\s*reps?\s*\/\s*time)$/i],
+  ['setsreps', /^(sets?\s*(x|×|\/|&|and)\s*reps?|reps?\s*(x|×)\s*sets?|prescription|volume|sets?\s*(x|×)\s*reps?\s*\/\s*time|work(ing)?\s*sets?)$/i],
   ['sets', /^(sets?|rounds?|no\.?\s*(of\s*)?sets|#\s*(of\s*)?sets|total\s*sets)$/i],
   ['reps', /^(reps?|repetitions|rep\s*range|#\s*(of\s*)?reps|reps?\s*per\s*set|reps?\s*\/\s*time|time|distance|reps?\s*\/\s*distance|distance\s*\/\s*reps?|duration|reps?\s*\/\s*duration|reps?\s*\/\s*sec(onds)?|target)(\s*\(.*\))?$/i],
   ['tempo', /^tempo$/i],
   ['rest', /^(rest|rest\s*(time|period|interval|between\s*sets)|recovery|rest\s*\/\s*recovery)(\s*\(.*\))?$/i],
   ['load', /^(weight|load|kg|lbs?|intensity|%\s*(of\s*)?1\s*rm|%)(\s*\(.*\))?$/i],
   ['rpe', /^(rpe|rir|effort)$/i],
-  ['notes', /^(notes?|cues?|comments?|coach(ing)?\s*notes?|coach\s*cues?|instructions?|description|technique|notes?\s*\/\s*cues?|details)$/i],
+  ['notes', /^(notes?|cues?|comments?|coach(ing)?\s*notes?|coach\s*cues?|instructions?|description|technique|notes?\s*\/\s*cues?|details|warm.?up)$/i],
 ];
 const FIELD_KEYS = PDF_FIELDS.map(f => f[0]);
 const fieldOf = t => { for (const [f, re] of PDF_FIELDS) if (re.test(t.trim())) return f; return null; };
@@ -109,7 +109,12 @@ function sheetHeaderOf(ln) {
   out.sheet = true; return out;
 }
 function columnFor(cell, cols) {
-  if (cols.sheet) { const c = cols.find(c => Math.abs(c.x0 - cell.x0) < 1); return c ? (c.field === 'extra' ? 'extra:' + c.label : c.field) : 'skip'; }
+  if (cols.sheet) {
+    const xs = cols.slice().sort((a, b) => a.x0 - b.x0);
+    let c = xs.find(c => Math.abs(c.x0 - cell.x0) < 1);
+    if (!c) { const i = xs.findIndex(c => c.x0 > cell.x0); if (i > 0) c = xs[i - 1]; }  // under a merged header cell
+    return c ? (c.field === 'extra' ? 'extra:' + c.label : c.field) : 'skip';
+  }
   const nameCol = cols.find(c => c.field === 'name');
   const after = cols.filter(c => c.x0 > nameCol.x0);
   const firstValue = after[0];
@@ -123,8 +128,30 @@ function columnFor(cell, cols) {
 }
 const cleanVal = v => {
   v = String(v || '').replace(/[–—]/g, '-').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim();
+  v = v.replace(/[’‘`´]/g, "'").replace(/[”“]|''/g, '"')
+    .replace(/\b(\d+)\s*'\s*(\d{1,2})\s*"?(?![\w"])/g, (m, a, b) => `${a}:${b.padStart(2, '0')}`)
+    .replace(/\b(\d+(?:\.\d+)?)\s*'(?!\w)/g, '$1 min').replace(/\b(\d+)\s*"(?!\w)/g, '$1s')
+    .replace(/^am[ar]?ap$/i, 'Max').replace(/^(\d+(?:-\d+)?)\s*e$/i, '$1 each');
   return /^-+$/.test(v) ? '' : v;
 };
+// "6 x 3": sets x reps or reps x sets? decided per program from the unambiguous rows ("amap x 3", "4 x 8-10")
+const SR_RE = /^(.+?)\s*(?:x|×|sets?\s*of)\s*(.+?)$/i;
+function srSide(sr) {
+  const m = sr.match(SR_RE); if (!m) return null;
+  const isN = t => /^\d+$/.test(t) && +t <= 12, L = m[1].trim(), R = m[2].replace(/\s*(each|e|per side|\/side)$/i, '').trim();
+  if (isN(R) && !isN(L) && !/^\d+$/.test(L)) return 'R';
+  if (isN(L) && !isN(R) && !/^\d+$/.test(R)) return 'L';
+  return null;
+}
+function splitSR(sr, side) {
+  const m = sr.match(SR_RE); if (!m) return { sets: '', reps: sr };
+  let L = m[1].trim(), R = m[2].trim();
+  const each = R.match(/^(\d+)\s*(each|e|per side|\/side)$/i); if (each) { R = each[1]; L = cleanVal(L + ' each'); }
+  if (!/^\d+$/.test(L) && !/^\d+$/.test(R)) return { sets: '', reps: sr };
+  if (!side) side = /^\d+$/.test(L) && /^\d+$/.test(R) ? (+R < +L ? 'R' : 'L') : (/^\d+$/.test(L) ? 'L' : 'R');
+  return side === 'L' ? { sets: L, reps: cleanVal(R) } : { sets: R, reps: cleanVal(L) };
+}
+const VID_RE = /\s*\((?:vid|video|demo)\)\s*/gi;
 const looksNumeric = v => /^(\d|max\b|amrap|\d+\s*(s|sec|min|m|km|cal)\b)/i.test(v);
 
 function programFromPdfLines(lines, fileName) {
@@ -147,23 +174,26 @@ function programFromPdfLines(lines, fileName) {
     }
     for (const a of anchors) {
       const pick = f => (a.frag[f] || []).sort((x, y) => x.y - y.y).map(x => x.t).join(' ').replace(/\s+/g, ' ').trim();
-      const name = pick('name').replace(/^[•\-–\d.)\s]+(?=[A-Za-z])/, '');
+      let name = pick('name').replace(/^[•\-–\d.)\s]+(?=[A-Za-z])/, '');
+      const video = /\((?:vid|video|demo)\)/i.test(name + ' ' + pick('notes'));
+      name = name.replace(VID_RE, ' ').trim();
       if (!name) continue;
       if (/^rest$/i.test(name)) { const r = ['Rest', cleanVal(pick('reps') || pick('rest')), cleanVal(pick('notes')).toLowerCase()].filter(Boolean).join(' '); day.note = [day.note, r].filter(Boolean).join('. '); continue; }
       let sets = cleanVal(pick('sets')), reps = cleanVal(pick('reps'));
       // combined "Sets x Reps" column, e.g. "3 x 10" or "4x8-10"
       const sr = cleanVal(pick('setsreps')), srm = sr.match(/^(\d+)\s*(?:x|×|sets?\s*of)\s*(.+)$/i);
-      if (sr && !sets && !reps) { if (srm) { sets = srm[1]; reps = srm[2].trim(); } else reps = sr; }
+      let srRaw = '';
+      if (sr && !sets && !reps) { if (a.sheet) { srRaw = sr; ({ sets, reps } = splitSR(sr)); } else if (srm) { sets = srm[1]; reps = srm[2].trim(); } else reps = sr; }
       // weight / RPE / any other spreadsheet columns are kept in the notes
       const extra = [pick('load') && `Load: ${cleanVal(pick('load'))}`, pick('rpe') && `RPE ${cleanVal(pick('rpe'))}`,
         ...Object.keys(a.frag).filter(k => k.startsWith('extra:')).map(k => `${k.slice(6)}: ${cleanVal(pick(k))}`)].filter(Boolean);
-      const notes = [cleanVal(pick('notes')), ...extra].filter(Boolean).join(' · ');
-      day.exercises.push({ id: '', name, sets, reps, rest: cleanVal(pick('rest')), tempo: cleanVal(pick('tempo')), notes });
+      const notes = [cleanVal(pick('notes').replace(VID_RE, ' ')), ...extra, video && 'Video demo'].filter(Boolean).join(' · ');
+      day.exercises.push({ id: '', name, sets, reps, rest: cleanVal(pick('rest')), tempo: cleanVal(pick('tempo')), notes, ...(srRaw ? { _sr: srRaw } : {}) });
     }
     cols = null; anchors = []; orphans = [];
   }
 
-  for (const ln of lines) {
+  for (let ln of lines) {
     const text = ln.text.trim();
     const dm = text.match(DAY_RE);
     if (dm && text.length < 60) { newDay(`Day ${dm[1]}`, dm[2].replace(/[:.\s]+$/, '')); dayLabelSeen = true; continue; }
@@ -190,6 +220,15 @@ function programFromPdfLines(lines, fileName) {
       if (!cols.some(c => c.field === 'sets' || c.field === 'setsreps') && !day.kind.includes('circuit') && !day._labelled) day._finisher = true;
       continue;
     }
+    if (cols && cols.sheet) {
+      const extraHdr = ln.cells.filter(c => { const f = fieldOf(c.text); return f && f !== 'name' && !cols.some(k => k.field === f || Math.abs(k.x0 - c.x0) < 1); });
+      if (extraHdr.length) {
+        extraHdr.forEach(c => cols.push({ field: fieldOf(c.text), label: c.text, x0: c.x0, x1: c.x1, cx: (c.x0 + c.x1) / 2 }));
+        ln = { ...ln, cells: ln.cells.filter(c => !extraHdr.includes(c)) };
+        ln.text = ln.cells.map(c => c.text).join(' ');
+        if (!ln.cells.length) continue;
+      }
+    }
     if (cols) {
       const parts = {};
       for (const c of ln.cells) { const f = columnFor(c, cols); parts[f] = parts[f] ? parts[f] + ' ' + c.text : c.text; }
@@ -199,6 +238,8 @@ function programFromPdfLines(lines, fileName) {
       if (!hasValue && parts.name && !parts.notes) {
         const m = parts.name.match(/^(.*[A-Za-z)].*?)\s+(\d[\d\s/–\-]*(?:\s*(?:sec|s|min|m|reps?|cal|km)\b)?(?:\s*\/\s*(?:side|leg|arm|each))?)$/i);
         if (m && cols.some(c => c.field === 'reps')) { parts.name = m[1]; parts.reps = m[2]; }
+        const x = ln.sheet && parts.name.match(/^(.*[A-Za-z)].*?)\s+(\S+\s*[x×]\s*\d+(?:\s*each)?)$/i);
+        if (x && !parts.reps) { parts.name = x[1]; parts.setsreps = x[2]; }
       }
       // a lone sentence typed in any column (e.g. under "#") is a note for the day
       if (ln.sheet && !parts.name && !VALUE.some(f => parts[f])) { day.note = [day.note, ln.text].filter(Boolean).join('. '); continue; }
@@ -210,7 +251,7 @@ function programFromPdfLines(lines, fileName) {
       if (VALUE.some(f => parts[f]) || (ln.sheet && parts.name && !sheetNote)) {
         const frag = {};
         for (const [f, t] of Object.entries(parts)) frag[f] = [{ y: ln.y, t }];
-        anchors.push({ y: ln.y, frag });
+        anchors.push({ y: ln.y, frag, sheet: !!ln.sheet });
       } else if (ln.sheet) { const t = [parts.name, parts.notes].filter(Boolean).join(' '); if (t) day.note = [day.note, t].filter(Boolean).join('. '); }
       else orphans.push({ y: ln.y, h: ln.h, parts });
       continue;
@@ -229,6 +270,10 @@ function programFromPdfLines(lines, fileName) {
   }
   finishTable();
 
+  const votes = { L: 0, R: 0 };
+  days.forEach(d => d.exercises.forEach(e => { const s = e._sr && srSide(e._sr); if (s) votes[s]++; }));
+  const side = votes.L === votes.R ? null : votes.L > votes.R ? 'L' : 'R';
+  days.forEach(d => d.exercises.forEach(e => { if (e._sr) { if (!srSide(e._sr)) Object.assign(e, splitSR(e._sr, side)); delete e._sr; } }));
   // name unlabelled blocks: Day N in order, finishers as "Finisher"
   let n = 0;
   const out = days.filter(d => d.exercises.length).map(d => {

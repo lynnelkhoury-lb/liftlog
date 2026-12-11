@@ -235,10 +235,12 @@ function fmtEntry(e) {
   if (e.note) parts.push(e.note);
   return parts.join(' — ');
 }
-function parseRest(r) {
-  if (!r) return 0;
-  const n = parseFloat(r); if (isNaN(n)) return 0;
-  return /min/i.test(r) ? n * 60 : n;
+function parseRest(r) {                              // "90s", "2 min", "1:30", "1'30\"", "1 min 30s" -> seconds
+  r = String(r || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[”“]|''/g, '"');
+  let m = r.match(/(\d+)\s*:\s*(\d{1,2})/); if (m) return +m[1] * 60 + +m[2];
+  m = r.match(/^\s*(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*\d+(?:\.\d+)?\s*(?:'|min)/); if (m) return Math.round(+m[1] * 60);  // "2-3 min": the shorter rest
+  m = r.match(/(\d+(?:\.\d+)?)\s*(?:'|min\w*)\s*(?:(\d+)\s*(?:"|s\w*)?)?/); if (m) return Math.round(+m[1] * 60) + (+m[2] || 0);
+  const n = parseFloat(r); return isNaN(n) ? 0 : n;
 }
 
 // =====================================================================================
