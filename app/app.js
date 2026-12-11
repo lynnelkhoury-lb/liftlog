@@ -1465,7 +1465,7 @@ $('#fileInput').addEventListener('change', async ev => {
 // unlocked by a tap (starting the timer does that), and the screen is kept awake while resting
 // because iOS pauses web apps when the phone locks.
 // =====================================================================================
-const timer = { end: 0, total: 0, iv: null, beeped: false, counted: -1 };
+const timer = { end: 0, total: 0, iv: null, hide: null, beeped: false, counted: -1 };
 let audioCtx = null, wakeLock = null;
 const SOUND_KEY = 'liftlog:timer-sound';
 const timerSoundOn = () => localStorage.getItem(SOUND_KEY) !== 'off';
@@ -1542,7 +1542,7 @@ function playTimerSound(key) {
   if (audioCtx.state !== 'running') audioCtx.resume();
   try { TIMER_SOUNDS[key].play(); } catch (e) { /* no audio */ }
 }
-function ring() {
+function ringAlarm() {
   if (timerSoundOn()) playTimerSound(timerTone());
   buzz([400, 150, 400, 150, 400]);
 }
@@ -1564,10 +1564,10 @@ function startTimer(sec) {
   timer.total = sec; timer.end = Date.now() + sec * 1000; timer.beeped = false; timer.counted = -1;
   $('#timer').hidden = false; $('#timer').classList.remove('done'); document.body.classList.add('timer-on');
   renderSoundBtn(); keepAwake(true);
-  clearInterval(timer.iv); timer.iv = setInterval(tick, 200); tick();
+  clearInterval(timer.iv); clearTimeout(timer.hide); timer.iv = setInterval(tick, 200); tick();
 }
 function stopTimer() {
-  clearInterval(timer.iv); timer.beeped = false; $('#timer').hidden = true; document.body.classList.remove('timer-on'); keepAwake(false);
+  clearInterval(timer.iv); clearTimeout(timer.hide); timer.beeped = false; $('#timer').hidden = true; document.body.classList.remove('timer-on'); keepAwake(false);
 }
 function tick() {
   if (timer.beeped) return;  // finished: keep showing "Go!"
@@ -1577,8 +1577,8 @@ function tick() {
   if (left > 0 && left <= 3 && timer.counted !== left) { timer.counted = left; countTick(); }
   if (left === 0 && !timer.beeped) {
     timer.beeped = true; clearInterval(timer.iv); $('#timer').classList.add('done'); $('#timerTime').textContent = 'Go!';
-    if (msLeft > -15000) ring();  // don't ring late if the app was in the background for a while
-    setTimeout(() => { if (timer.beeped) stopTimer(); }, 8000);
+    if (msLeft > -15000) ringAlarm();  // don't ring late if the app was in the background for a while
+    timer.hide = setTimeout(() => { if (timer.beeped) stopTimer(); }, 8000);
   }
 }
 document.addEventListener('visibilitychange', () => {
