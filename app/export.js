@@ -20,7 +20,7 @@ function collectExport(scope, pid, week, did) {
         const a = has ? maxKg(e) : null, b = prev ? maxKg(prev.e) : null;
         let change = '';
         if (a != null && b != null) { const d = Math.round((a - b) * 10) / 10; change = d > 0 ? `+${fmtNum(d)} kg` : d < 0 ? `−${fmtNum(-d)} kg` : 'same'; }
-        return { ex, e: has ? e : null, planned: [ex.sets && `${ex.sets} sets`, ex.reps, ex.rest && `rest ${ex.rest}`, ex.tempo && `tempo ${ex.tempo}`].filter(Boolean).join(' · '),
+        return { ex, e: has ? e : null, planned: [ex.sets && `${ex.sets} ${+ex.sets === 1 ? 'set' : 'sets'}`, ex.reps && (/^\d+(\s*-\s*\d+)?$/.test(String(ex.reps).trim()) ? `${ex.reps} reps` : ex.reps), ex.rest && `rest ${ex.rest}`, ex.tempo && `tempo ${ex.tempo}`].filter(Boolean).join(' · '),
           change, pr: has && isPR(p.id, w, e) };
       });
       const done = S.done[dayKey(p.id, w, day.id)] || '';
@@ -210,6 +210,72 @@ function reportHTML(data) {
     <div class="rp-foot">Top weights in kg. “vs last” compares with the previous time this exercise was logged.</div>`;
 }
 
+// ---------- real PDF files (iPhone home-screen apps can't print, so the report is shared as a file)
+function pdfHeader(doc, kind, title) {
+  const gen = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  doc.para(`Lift Log · ${kind}`, { size: 8.5, bold: true, color: '#6b6f76' });
+  doc.gap(2); doc.para(title, { size: 20, bold: true, lh: 1.15 });
+  doc.para(`${S.profile.name ? S.profile.name + ' · ' : ''}Generated ${gen}`, { size: 8.5, color: '#6b6f76' });
+}
+function pdfSection(doc, title, meta) {
+  doc.ensure(70); doc.gap(16);
+  doc.para(title, { size: 13, bold: true });
+  doc.gap(3); doc.line(doc.M, doc.y, doc.W - doc.M, doc.y, '#17181b', 1.2); doc.gap(2);
+  if (meta) doc.para(meta, { size: 8, color: '#6b6f76' });
+}
+const pdfFooter = title => (n, total) => ({ left: `Lift Log · ${title}`, right: `Page ${n} of ${total}` });
+function reportPDF(data) {
+  const doc = new PDFW.Doc();
+  pdfHeader(doc, 'training report', data.title);
+  if (!data.groups.length) doc.para('Nothing logged in this range yet.');
+  data.groups.forEach(g => {
+    const st = styleOf(g.p);
+    pdfSection(doc, g.label, `${st.label}${g.p.rules ? ' · ' + g.p.rules : ''}`);
+    g.days.forEach(d => {
+      doc.ensure(60); doc.gap(8);
+      const head = `${g.p.kind === 'single' ? 'Workout' : d.day.name}${d.day.title ? ' · ' + d.day.title : ''}`;
+      doc.para(head, { size: 10.5, bold: true });
+      doc.text(doc.M + PDFW.width(head, 10.5, true) + 10, doc.y - 10.5 * 0.28, d.done ? `Done${d.doneDate ? ' ' + d.doneDate : ''}` : 'not marked done', { size: 8, bold: true, color: d.done ? '#1d7a4f' : '#9a9ea5' });
+      doc.gap(4);
+      doc.table([{ title: 'Exercise', w: 0.27 }, { title: 'Plan', w: 0.2 }, { title: 'Logged', w: 0.25 }, { title: 'vs last', w: 0.11 }, { title: 'Notes', w: 0.17 }],
+        d.rows.map(r => ({ muted: !r.e, cells: [{ text: r.ex.name + (r.ex.extra ? ' (extra)' : ''), bold: true, color: r.e ? null : '#9a9ea5' }, r.planned, r.e ? loggedText(r.e) : '—',
+          { text: r.change, badge: r.pr ? 'PR' : '' }, r.e ? r.e.note || '' : ''] })));
+    });
+  });
+  const sum = progressSummary(data);
+  if (sum.length) {
+    pdfSection(doc, 'Progress in this report');
+    doc.gap(4);
+    doc.table([{ title: 'Exercise', w: 0.4 }, { title: 'First', w: 0.17 }, { title: 'Latest', w: 0.17 }, { title: 'Change', w: 0.26 }],
+      sum.map(m => ({ cells: [{ text: m.name, bold: true }, `${fmtNum(m.first.kg)} kg`, `${fmtNum(m.last.kg)} kg`,
+        `${m.diff >= 0 ? '+' : ''}${fmtNum(Math.round(m.diff * 10) / 10)} kg (${m.pct >= 0 ? '+' : ''}${Math.round(m.pct)}%)`] })));
+  }
+  doc.gap(14); doc.para('Top weights in kg. “vs last” compares with the previous time this exercise was logged.', { size: 7.5, color: '#9a9ea5' });
+  return doc.build(pdfFooter(data.title));
+}
+function summaryPDF(data) {
+  const mats = summaryMatrix(data);
+  const doc = new PDFW.Doc({ landscape: mats.some(m => m.cols.length >= 4) });  // week columns need room
+  pdfHeader(doc, 'program summary', data.title);
+  mats.forEach(m => {
+    pdfSection(doc, m.p.name, `${styleOf(m.p).label}${m.p.rules ? ' · ' + m.p.rules : ''}`);
+    doc.gap(4);
+    const n = m.cols.length, wk = Math.min(0.11, 0.56 / Math.max(n, 1)), rest = 1 - wk * n - 0.09;
+    const cols = [{ title: 'Exercise', w: rest * 0.62 }, { title: 'Plan', w: rest * 0.38 }, ...m.cols.map(c => ({ title: c.label, w: wk, align: 'center' })), { title: 'Change', w: 0.09, align: 'center' }];
+    const rows = [{ muted: true, cells: ['Workouts done', '', ...m.cols.map(c => ({ text: `${c.done}/${c.total}`, bold: c.done === c.total, color: c.done === c.total ? '#1d7a4f' : '#6b6f76' })), ''] }];
+    let day = null;
+    m.rows.forEach(r => {
+      if (r.day !== day) { day = r.day; rows.push({ band: day }); }
+      rows.push({ cells: [{ text: r.name, bold: true }, { text: r.plan, color: '#6b6f76' },
+        ...m.cols.map(c => { const x = r.cells[c.week]; return x ? { text: x.text || 'done', badge: x.pr ? 'PR' : '' } : { text: '–', color: '#c4c6ca' }; }),
+        { text: r.change, bold: true }] });
+    });
+    doc.table(cols, rows);
+  });
+  doc.gap(14); doc.para('Each cell is the top set of that week: weight × reps. “Change” compares the first and latest top weight.', { size: 7.5, color: '#9a9ea5' });
+  return doc.build(pdfFooter(data.title + ' · summary'));
+}
+
 // ---------- delivery
 const fileSlug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50);
 async function deliverFile(name, mime, content) {
@@ -230,12 +296,17 @@ async function deliverText(text) {
 function showReport(data, summary) {
   const ov = document.createElement('div'); ov.className = 'report-overlay';
   ov.innerHTML = `<div class="report-bar"><button class="chip" data-rp="close">${icon('x', 16)}Close</button><span class="grow"></span>
-      <button class="chip" data-rp="text">${icon('message', 16)}Text</button><button class="chip on" data-rp="print">${icon('printer', 16)}Save as PDF</button></div>
+      <button class="chip" data-rp="text">${icon('message', 16)}Text</button><button class="chip on" data-rp="pdf">${icon('share', 16)}Share PDF</button></div>
     <div class="report">${summary ? summaryHTML(data) : reportHTML(data)}</div>`;
   document.body.appendChild(ov); document.body.classList.add('has-report');
   const close = () => { ov.remove(); document.body.classList.remove('has-report'); };
   ov.querySelector('[data-rp=close]').onclick = close;
-  ov.querySelector('[data-rp=print]').onclick = () => window.print();
+  ov.querySelector('[data-rp=pdf]').onclick = () => {
+    try {
+      const name = `liftlog-${fileSlug(data.title)}${summary ? '-summary' : ''}-${today()}.pdf`;
+      deliverFile(name, 'application/pdf', summary ? summaryPDF(data) : reportPDF(data));
+    } catch (e) { console.error(e); toast('Could not make the PDF. Try the spreadsheet or text instead'); }
+  };
   ov.querySelector('[data-rp=text]').onclick = () => deliverText(summary ? summaryText(data) : exportText(data));
 }
 
@@ -263,7 +334,7 @@ function openExport(opts = {}) {
     <div class="muted small" id="xLayoutHint" style="margin-bottom:14px"></div></div>
     <div class="eyebrow" style="margin-bottom:8px">Format</div>
     <div class="stack">
-      <button class="btn" data-xf="pdf">${icon('fileText', 20)}Report (PDF or print)</button>
+      <button class="btn" data-xf="pdf">${icon('fileText', 20)}Report (PDF)</button>
       <button class="btn secondary" data-xf="csv">${icon('table', 20)}Spreadsheet (Excel, Numbers)</button>
       <button class="btn secondary" data-xf="text">${icon('message', 20)}Text for a message</button>
     </div>`);
