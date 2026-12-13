@@ -853,7 +853,7 @@ function exCard(p, week, day, ex) {
       ${rest ? `<button class="chip accent" data-act="timer" data-sec="${rest}" aria-label="Start ${esc(ex.rest)} rest timer">${icon('timer', 16)}${esc(ex.rest)}</button>` : ''}
     </div>
     ${ex.extra ? '' : `<div class="rx">
-      ${ex.sets ? `<span><b>${esc(ex.sets)}</b> × ${esc(ex.reps)}</span>` : ex.reps ? `<span>${esc(ex.reps)}</span>` : ''}
+      ${ex.sets ? `<span><b>${esc(ex.sets)}</b> ${+ex.sets === 1 ? 'set' : 'sets'}</span>` : ''}${ex.reps ? `<span><b>${esc(ex.reps)}</b>${/^\d+(\s*-\s*\d+)?$/.test(String(ex.reps).trim()) ? ' reps' : ''}</span>` : ''}
       ${ex.tempo ? `<span>Tempo <b>${esc(ex.tempo)}</b></span>` : ''}
       ${ex.rest ? `<span>Rest <b>${esc(ex.rest)}</b></span>` : ''}
     </div>

@@ -59,7 +59,8 @@ function pickerScore(o, q) {
 function rxText(rx) {
   if (!rx) return '';
   const parts = [];
-  if (rx.sets && rx.reps) parts.push(`${rx.sets} × ${rx.reps}`); else if (rx.reps) parts.push(rx.reps);
+  if (rx.sets) parts.push(`${rx.sets} ${+rx.sets === 1 ? "set" : "sets"}`);
+  if (rx.reps) parts.push(/^\d+(\s*-\s*\d+)?$/.test(String(rx.reps).trim()) ? `${rx.reps} reps` : rx.reps);
   if (rx.rest) parts.push(`rest ${rx.rest}`);
   return parts.join(', ');
 }
