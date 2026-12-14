@@ -171,16 +171,19 @@ const Backend = (() => {
     // A client's training, read-only (the database only allows this while the link is active).
     // Their personal profile/bodyweight only comes back if they chose to share it.
     async loadClient(uid) {
-      const [urows, prows, lrows] = await Promise.all([
+      const [urows, prows, lrows, current] = await Promise.all([
         sb(`/rest/v1/user_data?select=data,updated_at&user_id=eq.${uid}`),
         sb(`/rest/v1/programs?select=id,data,updated_at&owner_id=eq.${uid}`),
         sb(`/rest/v1/program_logs?select=program_id,data,updated_at&user_id=eq.${uid}`),
+        // which program they're on (migration 002); without it, the app falls back to the latest trained
+        sb('/rest/v1/rpc/client_current_program', { method: 'POST', body: { athlete: uid } }).catch(() => null),
       ]);
       const shared = !!urows.length;
       const { programOrder = [], logs: looseLogs = {}, done: looseDone = {}, ...rest } = (urows[0] && urows[0].data) || {};
       const pos = id => { const i = programOrder.indexOf(id); return i < 0 ? 1e9 : i; };
       const programs = prows.map(r => r.data).sort((a, b) => pos(a.id) - pos(b.id));
       const state = { ...(shared ? rest : {}), programs, logs: { ...looseLogs }, done: { ...looseDone } };
+      if (typeof current === 'string' && current) state.settings = { ...(state.settings || {}), currentProgram: current };
       for (const r of lrows) { Object.assign(state.logs, r.data.logs || {}); Object.assign(state.done, r.data.done || {}); }
       const times = [...urows, ...prows, ...lrows].map(r => r.updated_at).sort();
       return { state, shared, updatedAt: times[times.length - 1] || null };

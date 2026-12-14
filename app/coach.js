@@ -161,7 +161,8 @@ function clientGlance(state) {
     const cur = prog(S.settings.currentProgram) || [...S.programs].sort((a, b) => (lastByProg[b.id] || '').localeCompare(lastByProg[a.id] || ''))[0] || null;
     let wk = null;
     if (cur && cur.kind !== 'single') { wk = 1; for (let w = 1; w <= (cur.weeks || 5); w++) if (daysFor(cur, w).some(d => S.done[dayKey(cur.id, w, d.id)])) wk = w; }
-    return { last, week, prs, cur, wk, programs: S.programs.length };
+    const curKnown = !!(cur && cur.id === S.settings.currentProgram);  // false = best guess (latest trained)
+    return { last, week, prs, cur, curKnown, wk, programs: S.programs.length };
   });
 }
 async function loadClientCached(uid, force) {
@@ -225,6 +226,8 @@ async function renderClient(uid) {
   if (!location.hash.startsWith('#/client/')) return;
   setTitle(l.otherName || 'Client', '#/clients');
   const g = clientGlance(d.state);
+  const curId = g.cur && g.cur.id;
+  const curPill = id => id === curId ? `<span class="pill ${g.curKnown ? 'good' : 'neutral'}">${g.curKnown ? 'Current' : 'Latest trained'}</span>` : '';
   const html = withState(d.state, () => {
     const progs = [...programs(), ...singles()];
     if (!progs.some(p => p.id === clientUi.pid)) clientUi.pid = (g.cur || progs[0] || {}).id || null;
@@ -263,13 +266,14 @@ async function renderClient(uid) {
       </div><div class="cl-main">
       <div class="section"><span class="eyebrow">Programs</span><button class="link-btn small" data-cact="assign" data-uid="${esc(uid)}">${icon('plus', 14)} Assign a program</button></div>
       <div class="card flush">${progs.length ? progs.map(x => { const mine = x.from && x.from.id === Backend.user().id;
-        return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(x.name)}</div>
+        return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(x.name)} ${curPill(x.id)}</div>
           <div class="muted small">${x.kind === 'single' ? 'One-off workout' : `${esc(styleOf(x).short)} · ${programWeeksDone(x)}/${x.weeks || 5} weeks done`} · ${mine ? 'assigned by you' : x.from ? 'from ' + esc(x.from.name || 'a trainer') : 'their own'}</div></div>
           ${mine ? `<button class="chip" data-cact="client-edit" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('pencil', 14)}Edit</button>` : ''}</div>`; }).join('')
         : `<div class="muted small" style="padding:14px 0">${esc(firstName(l.otherName) || 'They')} has no programs yet. Assign one and it appears on their phone.</div>`}</div>
       <div class="section"><span class="eyebrow">Program progress</span>${p ? `<button class="link-btn small" data-cact="client-pdf" data-uid="${esc(uid)}">${icon('share', 14)} Summary PDF</button>` : ''}</div>
-      ${progs.length > 1 ? `<div class="chips-scroll" style="margin-bottom:10px">${progs.map(x => `<button class="chip ${x.id === clientUi.pid ? 'on' : ''}" data-cact="client-prog" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>` : ''}
-      <div class="card">${p ? `<div style="font-weight:700;margin-bottom:2px">${esc(p.name)}</div><div class="muted small" style="margin-bottom:10px">${esc(styleOf(p).short)} · top set each week (weight × reps)</div>${matrix}` : '<div class="muted small">No programs yet.</div>'}</div>
+      ${progs.length > 1 ? `<label class="field prog-select"><span>Show progress for</span><select data-cact="client-prog" data-uid="${esc(uid)}">
+        ${progs.map(x => `<option value="${esc(x.id)}" ${x.id === clientUi.pid ? 'selected' : ''}>${esc(x.name)}${x.id === curId ? (g.curKnown ? '  (current)' : '  (latest trained)') : ''}</option>`).join('')}</select></label>` : ''}
+      <div class="card">${p ? `<div style="font-weight:700;margin-bottom:2px">${esc(p.name)} ${curPill(p.id)}</div><div class="muted small" style="margin-bottom:10px">${esc(styleOf(p).short)} · top set each week (weight × reps)</div>${matrix}` : '<div class="muted small">No programs yet.</div>'}</div>
       </div><div class="cl-recent">
       <div class="section"><span class="eyebrow">Recent workouts</span></div>
       <div class="card">${recent || '<div class="muted small">No workouts marked done yet.</div>'}</div>
@@ -383,7 +387,7 @@ function trainerNewsBanner() {
 // ---------- actions (own attribute so they never clash with app.js's data-act)
 document.addEventListener('click', async ev => {
   const t = ev.target.closest('[data-cact]');
-  if (!t || t.matches('input')) return;
+  if (!t || t.matches('input, select')) return;
   const a = t.dataset.cact;
   if (a === 'invite') newInvite(t.dataset.as);
   else if (a === 'share-invite') shareInvite(t.dataset.code, t.dataset.as);
@@ -397,7 +401,6 @@ document.addEventListener('click', async ev => {
     try { await Backend.endLink(t.dataset.id); await coachLoadLinks(); coachFillAccount(); toast(`${who} removed`); } catch (e) { coachErr(e); }
   } else if (a === 'accept-invite') { t.disabled = true; await acceptInvite(t.dataset.code, t.dataset.from); t.disabled = false; }
   else if (a === 'decline-invite') location.hash = '#/';
-  else if (a === 'client-prog') { clientUi.pid = t.dataset.pid; renderClient(t.dataset.uid); }
   else if (a === 'client-refresh') { delete Coach.clients[t.dataset.uid]; renderClient(t.dataset.uid); }
   else if (a === 'client-pdf') clientPdf(t.dataset.uid, true);
   else if (a === 'client-report') clientPdf(t.dataset.uid, false);
@@ -411,8 +414,9 @@ document.addEventListener('click', async ev => {
   }
 });
 document.addEventListener('change', async ev => {
-  const t = ev.target.closest('input[data-cact]');
+  const t = ev.target.closest('input[data-cact], select[data-cact]');
   if (!t) return;
+  if (t.dataset.cact === 'client-prog') { clientUi.pid = t.value; return renderClient(t.dataset.uid); }
   if (t.dataset.cact === 'share') {
     try { await Backend.setSharing(t.dataset.id, t.checked); await coachLoadLinks(); toast(t.checked ? 'Your trainer can now see your profile and bodyweight' : 'Profile and bodyweight are private again'); }
     catch (e) { t.checked = !t.checked; coachErr(e); }
