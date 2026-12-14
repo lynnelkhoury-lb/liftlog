@@ -37,6 +37,7 @@ async function coachRefreshMe() {
     if (name && name !== Coach.me.display_name) { await Backend.updateMyProfile({ display_name: name }); Coach.me.display_name = name; }
   } catch (e) { Coach.me = Coach.me || { is_trainer: false }; }
   document.body.classList.toggle('is-trainer', !!Coach.me.is_trainer);
+  if (Coach.me.is_trainer && Backend.remote) setTimeout(coachBackgroundCheck, 1500);
   return Coach.me;
 }
 async function coachLoadLinks() {
@@ -167,7 +168,18 @@ function clientGlance(state) {
     let wk = null;
     if (cur && cur.kind !== 'single') { wk = 1; for (let w = 1; w <= (cur.weeks || 5); w++) if (daysFor(cur, w).some(d => S.done[dayKey(cur.id, w, d.id)])) wk = w; }
     const curKnown = !!known;  // false = best guess (latest trained)
-    return { last, week, prs, cur, curKnown, curIds: curs.map(p => p.id), wk, programs: S.programs.length };
+    // how far along + reminders: last week of a program, or a program that just ended with nothing new after it
+    const pr = cur && cur.kind !== 'single' ? programProgress(cur) : null;
+    const alerts = [];
+    const watch = [...new Set([...curs, cur].filter(p => p && p.kind !== 'single'))];
+    for (const p of watch) {
+      const x = programProgress(p);
+      if (x.lastWeek) alerts.push({ type: 'last', p, x });
+      else if (x.ended && x.sched && daysBetween(x.sched.end, todayLocal()) <= 21 &&
+        !watch.some(q => q !== p && sourceOf(q) === sourceOf(p) && !programProgress(q).ended)) alerts.push({ type: 'ended', p, x });
+    }
+    const lp = pr && pr.lastPast, recentMissed = lp && lp.range && daysBetween(lp.range.to, todayLocal()) <= 7 ? lp.missed : 0;
+    return { last, week, prs, cur, curKnown, curIds: curs.map(p => p.id), wk, programs: S.programs.length, pr, alerts, recentMissed, recentWeek: recentMissed ? lp : null };
   });
 }
 // Current programs: one per source (client's own, each trainer's). Either side can set one; for each
@@ -220,20 +232,40 @@ async function renderClients() {
   const active = mine.filter(l => l.status === 'active'), pending = mine.filter(l => l.status === 'pending');
   const data = await Promise.all(active.map(l => loadClientCached(l.other).then(d => ({ l, d })).catch(() => ({ l, d: null }))));
   if (!location.hash.startsWith('#/clients')) return;
-  data.sort((a, b) => ((b.d && clientGlance(b.d.state).last) || '').localeCompare((a.d && clientGlance(a.d.state).last) || ''));
+  for (const x of data) x.g = x.d ? clientGlance(x.d.state) : null;
+  data.sort((a, b) => ((b.g && b.g.last) || '').localeCompare((a.g && a.g.last) || ''));
+  const ok = data.filter(x => x.g), alerts = ok.flatMap(x => x.g.alerts.map(a => ({ ...a, l: x.l })));
+  setClientsBadge(alerts.length);
+  const tile = (v, label, cls = '') => `<div class="dash-tile ${cls}"><b class="num">${v}</b><span>${label}</span></div>`;
   view.innerHTML = `
     <div class="row" style="margin:4px 0 14px;gap:10px"><div class="large-title grow" style="margin:0">Clients</div>
       <button class="chip" data-cact="clients-refresh" aria-label="Refresh clients">${icon('repeat', 16)}Refresh</button>
       <button class="chip on" data-cact="invite" data-as="trainer">${icon('plus', 16)}Invite</button></div>
-    ${data.length ? '<div class="clients-grid">' + data.map(({ l, d }) => {
+    ${data.length ? `<div class="dash-tiles">
+      ${tile(active.length, 'active clients')}
+      ${tile(ok.filter(x => x.g.week > 0).length, 'trained in the last 7 days')}
+      ${tile(alerts.filter(a => a.type === 'last').length, 'in their last week', alerts.some(a => a.type === 'last') ? 'warn' : '')}
+      ${tile(ok.reduce((n, x) => n + x.g.recentMissed, 0), 'workouts missed last week', ok.some(x => x.g.recentMissed) ? 'bad' : '')}
+    </div>` : ''}
+    ${alerts.length ? `<div class="section"><span class="eyebrow">Reminders</span></div><div class="card flush">
+      ${alerts.map(a => `<div class="list-item"><div class="icon-tile ${a.type === 'last' ? 'pr-tile' : ''}">${icon(a.type === 'last' ? 'flag' : 'calendar', 18)}</div>
+        <div class="grow"><div style="font-weight:600">${esc(a.l.otherName || 'Client')}: ${a.type === 'last' ? 'last week of' : 'finished'} ${esc(a.p.name)}</div>
+          <div class="muted small">${a.type === 'last' ? (a.x.sched ? `Ends ${fmtShort(a.x.sched.end)}${a.x.daysLeft != null ? ` · ${a.x.daysLeft <= 0 ? 'today' : a.x.daysLeft === 1 ? '1 day left' : a.x.daysLeft + ' days left'}` : ''}` : `Week ${a.x.weeks} of ${a.x.weeks}`) + '. Time to prepare their next program.'
+            : `Ended ${fmtShort(a.x.sched.end)} and nothing new is set up yet.`}</div></div>
+        <button class="chip on" data-cact="assign" data-uid="${esc(a.l.other)}">Assign next</button></div>`).join('')}</div>` : ''}
+    ${data.length ? '<div class="section"><span class="eyebrow">Your clients</span></div>' : ''}
+    ${data.length ? '<div class="clients-grid">' + data.map(({ l, d, g }) => {
       if (!d) return `<div class="card list-item"><div class="grow"><b>${esc(l.otherName || 'Client')}</b><div class="muted small">Could not load (offline?)</div></div></div>`;
-      const g = clientGlance(d.state);
       return `<a class="card client-card" href="#/client/${encodeURIComponent(l.other)}">
         <div class="row" style="gap:12px"><div class="avatar" style="width:44px;height:44px;font-size:16px">${esc(initialsOf(l.otherName))}</div>
           <div class="grow"><div style="font-weight:700;font-size:17px">${esc(l.otherName || 'Client')}</div>
-            <div class="muted small">${g.cur ? esc(g.cur.name) + (g.wk ? ` · week ${g.wk} of ${g.cur.weeks || 5}` : '') : 'No program yet'}</div>
+            <div class="muted small">${g.cur ? esc(g.cur.name) : 'No program yet'}</div>
             ${quietPill(g.last, l.accepted_at)}</div>
           ${icon('chevronRight', 18)}</div>
+        ${g.pr ? `<div class="prog-meter"><div class="row small" style="justify-content:space-between;gap:8px"><span>${esc(progressLine(g.pr))}</span><span class="num muted">${g.pr.pct}%</span></div>
+          <div class="bar"><i style="width:${g.pr.pct}%"></i></div>
+          ${g.pr.missed ? `<div class="small ${g.pr.unexplained ? 'bad-text' : 'muted'}">${g.pr.missed} workout${g.pr.missed === 1 ? '' : 's'} missed${g.pr.unexplained ? ` · ${g.pr.unexplained} week${g.pr.unexplained === 1 ? '' : 's'} without a reason` : ''}</div>` : ''}
+          ${g.alerts.some(a => a.type === 'last') ? '<span class="pill warn" style="margin-top:6px">Last week</span>' : ''}</div>` : ''}
         <div class="glance">
           <div><b class="num">${g.week}</b><span>workouts, last 7 days</span></div>
           <div><b>${esc(agoText(g.last))}</b><span>last workout</span></div>
@@ -305,8 +337,9 @@ async function renderClient(uid) {
       <div class="section"><span class="eyebrow">Programs</span><button class="link-btn small" data-cact="assign" data-uid="${esc(uid)}">${icon('plus', 14)} Assign a program</button></div>
       <div class="card flush">${progs.length ? progs.map(x => { const mine = x.from && x.from.id === Backend.user().id;
         return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(x.name)} ${curPill(x.id)}</div>
-          <div class="muted small">${x.kind === 'single' ? 'One-off workout' : `${esc(styleOf(x).short)} · ${programWeeksDone(x)}/${x.weeks || 5} weeks done`} · ${mine ? 'assigned by you' : x.from ? 'from ' + esc(x.from.name || 'a trainer') : 'their own'}</div></div>
+          <div class="muted small">${x.kind === 'single' ? 'One-off workout' : `${esc(schedOf(x) ? progressLine(programProgress(x)) : `${programWeeksDone(x)}/${x.weeks || 5} weeks done`)}`} · ${mine ? 'assigned by you' : x.from ? 'from ' + esc(x.from.name || 'a trainer') : 'their own'}${schedOf(x) ? `<br>${esc(fmtRange(schedOf(x).start, schedOf(x).end))}` : ''}</div></div>
           <div class="pl-actions">${isCur(x.id) || x.kind === 'single' ? '' : `<button class="chip" data-cact="client-current" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">Make current</button>`}
+          ${mine && x.kind !== 'single' ? `<button class="chip" data-cact="client-dates" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('calendar', 14)}Dates</button>` : ''}
           ${mine ? `<button class="chip" data-cact="client-edit" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('pencil', 14)}Edit</button>
             <button class="chip danger-chip" data-cact="client-remove" data-uid="${esc(uid)}" data-pid="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">${icon('trash', 14)}Remove</button>` : ''}</div></div>`; }).join('')
         : `<div class="muted small" style="padding:14px 0">${esc(firstName(l.otherName) || 'They')} has no programs yet. Assign one and it appears on their phone.</div>`}</div>
@@ -314,6 +347,7 @@ async function renderClient(uid) {
       ${progs.length > 1 ? `<label class="field prog-select"><span>Show progress for</span><select data-cact="client-prog" data-uid="${esc(uid)}">
         ${progs.map(x => `<option value="${esc(x.id)}" ${x.id === clientUi.pid ? 'selected' : ''}>${esc(x.name)}${isCur(x.id) ? '  (current)' : !g.curKnown && x.id === curId ? '  (latest trained)' : ''}</option>`).join('')}</select></label>` : ''}
       <div class="card">${p ? `<div style="font-weight:700;margin-bottom:2px">${esc(p.name)} ${curPill(p.id)}</div><div class="muted small" style="margin-bottom:10px">${esc(styleOf(p).short)} · top set each week (weight × reps)</div>${matrix}` : '<div class="muted small">No programs yet.</div>'}</div>
+      ${p && p.kind !== 'single' ? weekByWeekCard(p, uid) : ''}
       </div><div class="cl-recent">
       <div class="section"><span class="eyebrow">Recent workouts</span></div>
       <div class="card">${recent || '<div class="muted small">No workouts marked done yet.</div>'}</div>
@@ -430,6 +464,51 @@ async function removeClientProgram(uid, pid) {
     renderClient(uid);
   } catch (e) { coachErr(e); }
 }
+function weekByWeekCard(p, uid) {
+  const rows = weekReport(p), s = schedOf(p), mine = p.from && p.from.id === Backend.user().id;
+  return `<div class="section"><span class="eyebrow">Week by week</span>${mine ? `<button class="link-btn small" data-cact="client-dates" data-uid="${esc(uid)}" data-pid="${esc(p.id)}">${icon('calendar', 14)} ${s ? 'Change dates' : 'Set dates'}</button>` : ''}</div>
+    <div class="card flush">${!s ? `<div class="muted small" style="padding:12px 0 0">${mine ? 'Set a start and end date to track missed workouts week by week.' : 'No dates set (they can set them in their app), so missed workouts aren’t tracked.'}</div>` : ''}
+    ${rows.map(r => `<div class="wk-row ${r.state}">
+      <div class="wk-n"><b>Week ${r.w}</b><small>${r.range ? esc(fmtRange(r.range.from, r.range.to)) : ''}</small></div>
+      <div class="wk-done num">${r.done}/${r.total}</div>
+      <div class="wk-what grow">${r.state === 'current' ? '<span class="pill neutral">This week</span>' : r.state === 'future' ? '<span class="faint small">Upcoming</span>'
+        : r.missed ? `<span class="bad-text small"><b>${r.missed} missed</b>${r.note ? ` · ${esc(reasonLabel(r.note))}` : ' · no reason given'}</span>` : r.complete ? '<span class="good-text small">All done</span>' : '<span class="faint small">–</span>'}</div>
+    </div>`).join('')}</div>`;
+}
+async function trainerProgramDates(uid, pid) {
+  const c = Coach.clients[uid], p = c && c.state.programs.find(x => x.id === pid); if (!p) return;
+  editProgramDates(p, async (sched, weeks) => {
+    try {
+      const base = (await Backend.getClientProgram(uid, pid)) || p;  // their latest copy, so their edits aren't lost
+      const np = { ...base, trainerAt: new Date().toISOString() };
+      if (sched) { np.schedule = sched; np.weeks = weeks; } else delete np.schedule;
+      await Backend.saveClientProgram(uid, np);
+      delete Coach.clients[uid]; toast(sched ? `Dates saved: ${fmtRange(sched.start, sched.end)}` : 'Dates removed'); renderClient(uid);
+    } catch (e) { coachErr(e); return false; }
+  }, clientTarget(uid).name);
+}
+function setClientsBadge(n) {
+  const a = document.querySelector('.tabbar a[data-tab="clients"]'); if (!a) return;
+  let b = a.querySelector('.tab-badge');
+  if (!n) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('span'); b.className = 'tab-badge'; a.appendChild(b); }
+  b.textContent = n > 9 ? '9+' : n; b.setAttribute('aria-label', `${n} reminder${n === 1 ? '' : 's'}`);
+}
+// Trainer opens the app: check all clients in the background, badge the Clients tab, remind once a day
+async function coachBackgroundCheck() {
+  try {
+    await coachLoadLinks();
+    const active = Coach.links.filter(l => l.role === 'trainer' && l.status === 'active');
+    const res = await Promise.all(active.map(l => loadClientCached(l.other).then(d => ({ l, g: clientGlance(d.state) })).catch(() => null)));
+    const alerts = res.filter(Boolean).flatMap(x => x.g.alerts.map(a => ({ ...a, l: x.l })));
+    setClientsBadge(alerts.length);
+    const last = alerts.filter(a => a.type === 'last'), key = 'liftlog:reminded', stamp = todayLocal() + ':' + alerts.length;
+    if (alerts.length && localStorage.getItem(key) !== stamp && !location.hash.startsWith('#/clients')) {
+      localStorage.setItem(key, stamp);
+      toast(last.length === 1 ? `${firstName(last[0].l.otherName) || 'A client'} is in the last week of ${last[0].p.name}` : last.length ? `${last.length} clients are in their last program week` : `${alerts.length} client program${alerts.length === 1 ? ' has' : 's have'} ended`);
+    }
+  } catch (e) { /* offline: try next time */ }
+}
 function quietPill(last, since) {
   const d = daysAgo(last || (since || '').slice(0, 10));
   if (d == null || d < 5) return '';
@@ -489,6 +568,7 @@ document.addEventListener('click', async ev => {
   else if (a === 'client-pdf') clientPdf(t.dataset.uid, true);
   else if (a === 'client-report') clientPdf(t.dataset.uid, false);
   else if (a === 'assign') assignProgram(t.dataset.uid);
+  else if (a === 'client-dates') trainerProgramDates(t.dataset.uid, t.dataset.pid);
   else if (a === 'client-remove') removeClientProgram(t.dataset.uid, t.dataset.pid);
   else if (a === 'clients-refresh') { Coach.clients = {}; renderClients(); }
   else if (a === 'client-current') {

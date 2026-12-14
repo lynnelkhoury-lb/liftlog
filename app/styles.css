@@ -503,6 +503,35 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
 .cur-switch button small { font-size: 12px; }
 .cur-switch button.on { border-color: var(--accent); background: var(--accent-bg); }
 .cur-switch button.on small { color: var(--accent); }
+/* trainer dashboard + week tracking */
+.dash-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 6px; }
+@media (min-width: 720px) { .dash-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.dash-tile { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.dash-tile b { font-size: 28px; line-height: 1; color: var(--text); }
+.dash-tile span { font-size: 13px; color: var(--muted); }
+.dash-tile.warn { border-color: rgba(242, 193, 78, .45); background: var(--accent-bg); }
+.dash-tile.warn b { color: var(--accent); }
+.dash-tile.bad { border-color: rgba(229, 72, 77, .4); background: var(--danger-bg); }
+.dash-tile.bad b { color: #ff8589; }
+.pr-tile { background: var(--accent-bg) !important; color: var(--accent) !important; }
+.prog-meter { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.prog-meter .pill { align-self: flex-start; }
+.bar { height: 6px; border-radius: 99px; background: var(--border); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.bad-text { color: #ff8589; }
+.good-text { color: var(--good); }
+.tabbar a { position: relative; }
+.tab-badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.wk-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border); }
+.wk-row:last-child { border-bottom: 0; }
+.wk-n { display: flex; flex-direction: column; min-width: 96px; }
+.wk-n small { color: var(--muted); font-size: 12px; }
+.wk-done { min-width: 34px; text-align: right; color: var(--muted); }
+.wk-row.current .wk-n b { color: var(--accent); }
+.wk-row.future { opacity: .6; }
+.missed-card { border-color: rgba(240, 145, 58, .45); }
+.chips-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+.link-btn.tiny { font-size: 12px; padding: 0; min-height: 0; }
 @container (min-width: 560px) {
   .pl-actions { flex-direction: row; width: auto; align-items: center; }
   .pl-actions .chip { min-width: 96px; }

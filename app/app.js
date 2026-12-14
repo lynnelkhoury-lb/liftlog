@@ -25,7 +25,7 @@ function toast(msg) {
 // =====================================================================================
 function blank() {
   return {
-    programs: [], logs: {}, done: {},
+    programs: [], logs: {}, done: {}, weekNotes: {},
     profile: { name: '', dob: '', sex: '', heightCm: '', goal: '', experience: '', trainer: '', daysPerWeek: '', injuries: '', unit: 'kg' },
     bodyweight: [],
     settings: { currentProgram: null, weekByProgram: {}, lastBackup: null },
@@ -36,7 +36,7 @@ function normalize(s) {
   const b = blank();
   s = s || {};
   return { ...b, ...s, profile: { ...b.profile, ...(s.profile || {}) }, settings: { ...b.settings, ...(s.settings || {}) },
-    done: s.done || {}, logs: s.logs || {}, programs: s.programs || [], bodyweight: s.bodyweight || [] };
+    done: s.done || {}, logs: s.logs || {}, weekNotes: s.weekNotes || {}, programs: s.programs || [], bodyweight: s.bodyweight || [] };
 }
 let S = blank();
 const sync = { status: 'synced', timer: null, retry: null };
@@ -225,6 +225,8 @@ function currentProgram() {
 function currentWeek(p) {
   const w = S.settings.weekByProgram[p.id];
   if (w) return w;
+  const wd = weekByDate(p);  // dated program: follow the calendar
+  if (wd != null) return Math.min(Math.max(wd, 1), p.weeks || 5);
   for (let i = 1; i <= (p.weeks || 5); i++) if (!weekDone(p, i)) return i;
   return p.weeks || 5;
 }
@@ -805,6 +807,7 @@ function renderHome() {
   view.innerHTML = `
     <div class="large-title">${first ? `Hi, ${esc(first)}` : 'Your training'}</div>
     ${trainerNewsBanner()}
+    ${missedPrompt()}
     ${currentSwitcher(p)}
     <div class="hero">
       <button class="picker" data-act="open-programs" aria-label="Change program">
@@ -818,6 +821,8 @@ function renderHome() {
           <div class="eyebrow">Weeks complete</div>
           <div style="font-weight:650;margin-top:2px">${wd === (p.weeks || 5) ? 'Program finished' : `Week ${week}: ${ws.done} of ${ws.total} workouts done`}</div>
           ${p.variants.length > 1 ? `<div class="muted small">Using ${esc(v.label || '')}</div>` : ''}
+          ${schedOf(p) ? `<div class="muted small">${esc(fmtRange(schedOf(p).start, schedOf(p).end))} · <button class="link-btn tiny" data-sact="my-dates" data-pid="${esc(p.id)}">Change dates</button></div>`
+            : `<button class="link-btn tiny" data-sact="my-dates" data-pid="${esc(p.id)}">Set start & end dates</button>`}
         </div>
       </div>
     </div>
@@ -1363,6 +1368,7 @@ function programMenu(pid) {
   const close = sheet(`<h2 style="margin-bottom:4px">${esc(p.name)}</h2><div class="muted small" style="margin-bottom:14px">${esc(styleOf(p).label)} · ${programWeeksDone(p)}/${p.weeks || 5} weeks done</div>
     <div class="stack">
       ${isCur ? '' : '<button class="btn secondary" data-m="current">Make current</button>'}
+      <button class="btn secondary" data-m="dates">${schedOf(p) ? `Dates: ${esc(fmtRange(schedOf(p).start, schedOf(p).end))}` : 'Set start & end dates'}</button>
       <button class="btn secondary" data-m="edit">Edit program (weeks, workouts, exercises, rules)</button>
       <button class="btn secondary" data-m="export">Export for my trainer</button>
       <button class="btn danger" data-m="delete">Delete program</button>
@@ -1371,6 +1377,7 @@ function programMenu(pid) {
     const a = b.dataset.m; close();
     if (a === 'current') { setCurrent(pid); save(); route(); }
     else if (a === 'edit') location.hash = '#/build/' + encodeURIComponent(pid);
+    else if (a === 'dates') myProgramDates(pid);
     else if (a === 'export') openExport({ pid, scope: 'program' });
     else if (a === 'delete') deleteProgram(pid);
   }));

@@ -1,9 +1,9 @@
 // Network-first service worker: always tries to get the newest app version, falls back to cache offline.
 // live (/liftlog/) and staging (/liftlog/staging/) share one origin: each keeps its own cache
 const SCOPE = new URL(self.registration.scope).pathname;
-const CACHE = 'liftlog-v30@' + SCOPE;
+const CACHE = 'liftlog-v31@' + SCOPE;
 const isOwn = k => k.endsWith('@' + SCOPE) || !k.includes('@');  // '@'-less names are caches from before the split
-const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'api.js', 'icons.js', 'trainstyle.js', 'builder.js', 'expicker.js', 'pdfimport.js', 'sheetimport.js', 'pdfwrite.js', 'export.js', 'coach.js', 'app.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'api.js', 'icons.js', 'trainstyle.js', 'builder.js', 'expicker.js', 'pdfimport.js', 'sheetimport.js', 'pdfwrite.js', 'export.js', 'schedule.js', 'coach.js', 'app.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
