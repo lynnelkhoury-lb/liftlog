@@ -784,12 +784,44 @@ function renderEmpty() {
     ${singlesSection()}`;
 }
 
-function currentSwitcher(shown) {
-  const cs = currents();
-  if (cs.length < 2) return '';
-  return `<div class="cur-switch" role="tablist" aria-label="Your current programs">${cs.map(c => `<button role="tab" aria-selected="${c.id === shown.id}" class="${c.id === shown.id ? 'on' : ''}" data-act="view-current" data-id="${esc(c.id)}">
-      <b>${esc(c.name)}</b><small>${c.from ? 'from ' + esc(firstName(c.from.name) || 'trainer') : 'my program'}</small></button>`).join('')}</div>`;
+// Workout tab program dropdown: every program, current ones first
+const CHEV_DOWN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+function programSub(x) {
+  const who = x.from ? 'from ' + (firstName(x.from.name) || 'trainer') : 'my program';
+  const wd = programWeeksDone(x), total = x.weeks || 5;
+  return `${who} · ${wd >= total ? 'completed' : `${wd} of ${total} weeks done`}`;
 }
+function currentSwitcher(shown) {
+  const all = programs();
+  if (!all.length) return '';
+  const cur = all.filter(x => isCurrent(x.id)), rest = all.filter(x => !isCurrent(x.id));
+  const item = x => `<button type="button" role="option" aria-selected="${x.id === shown.id}" class="pdd-item ${x.id === shown.id ? 'on' : ''}" data-act="view-current" data-id="${esc(x.id)}">
+      <span class="grow"><b>${esc(x.name)}</b><small>${esc(programSub(x))}</small></span>${x.id === shown.id ? `<span class="pdd-check">${ICON_CHECK}</span>` : ''}</button>`;
+  return `<div class="pdd" id="progDD">
+    <button type="button" class="pdd-btn" data-act="prog-dd" aria-haspopup="listbox" aria-expanded="false" aria-controls="progDDList">
+      <span class="grow"><small>${isCurrent(shown.id) ? 'Current program' : 'Viewing'}${all.length > 1 ? ` · ${all.length} programs` : ''}</small><b>${esc(shown.name)}</b></span>${CHEV_DOWN}</button>
+    <div class="pdd-list" id="progDDList" role="listbox" aria-label="Your programs" hidden>
+      ${cur.length ? `<div class="pdd-group">Current</div>${cur.map(item).join('')}` : ''}
+      ${rest.length ? `<div class="pdd-group">Other programs</div>${rest.map(item).join('')}` : ''}
+      <div class="pdd-foot"><button type="button" class="pdd-link" data-act="open-programs">All programs</button><button type="button" class="pdd-link" data-act="new-program">+ New program</button></div>
+    </div></div>`;
+}
+function toggleProgDD(open) {
+  const dd = document.getElementById('progDD'); if (!dd) return;
+  const btn = dd.querySelector('.pdd-btn'), list = dd.querySelector('.pdd-list');
+  open = open == null ? list.hidden : open;
+  list.hidden = !open; btn.setAttribute('aria-expanded', String(open)); dd.classList.toggle('open', open);
+  if (open) (list.querySelector('.pdd-item.on') || list.querySelector('.pdd-item')).focus();
+}
+document.addEventListener('click', ev => { const dd = document.getElementById('progDD'); if (dd && dd.classList.contains('open') && !dd.contains(ev.target)) toggleProgDD(false); });
+document.addEventListener('keydown', ev => {
+  const dd = document.getElementById('progDD'); if (!dd || !dd.classList.contains('open')) return;
+  if (ev.key === 'Escape') { toggleProgDD(false); dd.querySelector('.pdd-btn').focus(); return; }
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault(); const items = [...dd.querySelectorAll('.pdd-item')], i = items.indexOf(document.activeElement);
+    items[(i + (ev.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  }
+});
 function ring(frac, size = 64, stroke = 7) {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r;
   return `<svg viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${stroke}"/>
@@ -817,10 +849,7 @@ function renderHome() {
     ${currentSwitcher(p)}
     <div class="hero v2">
       <div class="hero-top">
-        <button class="hero-prog" data-act="open-programs" aria-label="Change program, now ${esc(p.name)}">
-          <b>${esc(p.name)}</b><span>· week ${week} of ${weeks}</span>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-        </button>
+        <div class="hero-prog"><span>Week ${week} of ${weeks}</span></div>
         ${pr.lastWeek ? '<span class="pill good">Last week</span>' : pr.ended ? '<span class="pill neutral">Finished</span>' : ''}
       </div>
       <div class="hero-num">
@@ -1522,6 +1551,7 @@ document.addEventListener('click', async ev => {
     case 'del-bw': if (await askUser('Delete this weight entry?', { ok: 'Delete', danger: true })) { S.bodyweight = S.bodyweight.filter(b => b.date !== t.dataset.date); save(); renderAccount(); } break;
     case 'set-current': setCurrent(t.dataset.id); save(); renderAccount(); break;
     case 'view-current': S.settings.currentProgram = t.dataset.id; save(); renderHome(); break;
+    case 'prog-dd': toggleProgDD(); break;
     case 'del-program': deleteProgram(t.dataset.id); break;
     case 'style-info': openStyleInfo(t.dataset.id); break;
     case 'export': exportBackup(); break;

@@ -665,3 +665,26 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 @media (max-width: 520px) { .rp-who { display: none; } .report > :not(.rp-band) { margin-left: 16px; margin-right: 16px; } .report h1.rp-title { margin: 0 16px; } .rp-band { padding: 16px; } }
 @media print { .report > :not(.rp-band) { margin-left: 0; margin-right: 0; } .report h1.rp-title { margin: 0; } .rp-band, .rp-logo, .rp-pr, .report h2::before, .report h1.rp-title::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 @media (max-width: 520px) { .report { margin: 12px 10px 40px; border-radius: 18px; } }
+/* ---------- Workout tab program dropdown ---------- */
+.cur-switch { display: none; }
+.pdd { position: relative; margin: 14px 0 4px; z-index: 5; }
+.pdd-btn { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 10px 16px; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--muted); text-align: left; cursor: pointer; }
+.pdd-btn small { display: block; font-size: 12px; color: var(--muted); }
+.pdd-btn b { display: block; font-size: 16px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
+.pdd-btn svg { flex: none; transition: transform .2s; }
+.pdd.open .pdd-btn svg { transform: rotate(180deg); color: var(--accent); }
+.pdd.open .pdd-btn { background: var(--surface-2); }
+.pdd-list { position: absolute; left: 0; right: 0; top: calc(100% + 6px); background: var(--surface-2); border-radius: var(--radius); padding: 6px; max-height: min(60vh, 440px); overflow-y: auto; box-shadow: 0 18px 40px rgba(0, 0, 0, .6); }
+.pdd-list[hidden] { display: none; }
+.pdd-group { font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 12px 4px; }
+.pdd-item { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; border: 0; border-radius: 12px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.pdd-item b { display: block; font-size: 15px; font-weight: 600; }
+.pdd-item small { display: block; font-size: 12px; color: var(--muted); margin-top: 1px; }
+.pdd-item:hover, .pdd-item:focus-visible { background: var(--surface-3); outline: none; }
+.pdd-item.on b { color: var(--accent); }
+.pdd-check { color: var(--accent); flex: none; display: grid; }
+.pdd-check svg { width: 18px; height: 18px; }
+.pdd-foot { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--border); margin-top: 6px; padding: 4px 4px 0; }
+.pdd-link { background: none; border: 0; color: var(--accent); font-weight: 600; font-size: 14px; min-height: 44px; padding: 0 8px; cursor: pointer; }
+.pdd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hero-prog span { color: var(--muted); }
