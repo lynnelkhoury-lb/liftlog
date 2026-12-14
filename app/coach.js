@@ -293,9 +293,9 @@ async function renderClient(uid) {
       <div class="card flush">${progs.length ? progs.map(x => { const mine = x.from && x.from.id === Backend.user().id;
         return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(x.name)} ${curPill(x.id)}</div>
           <div class="muted small">${x.kind === 'single' ? 'One-off workout' : `${esc(styleOf(x).short)} · ${programWeeksDone(x)}/${x.weeks || 5} weeks done`} · ${mine ? 'assigned by you' : x.from ? 'from ' + esc(x.from.name || 'a trainer') : 'their own'}</div></div>
-          ${x.id === curId && g.curKnown || x.kind === 'single' ? '' : `<button class="chip" data-cact="client-current" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">Make current</button>`}
+          <div class="pl-actions">${x.id === curId && g.curKnown || x.kind === 'single' ? '' : `<button class="chip" data-cact="client-current" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">Make current</button>`}
           ${mine ? `<button class="chip" data-cact="client-edit" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('pencil', 14)}Edit</button>
-            <button class="icon-btn del-btn" data-cact="client-remove" data-uid="${esc(uid)}" data-pid="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">${ICON_TRASH}</button>` : ''}</div>`; }).join('')
+            <button class="chip danger-chip" data-cact="client-remove" data-uid="${esc(uid)}" data-pid="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">${icon('trash', 14)}Remove</button>` : ''}</div></div>`; }).join('')
         : `<div class="muted small" style="padding:14px 0">${esc(firstName(l.otherName) || 'They')} has no programs yet. Assign one and it appears on their phone.</div>`}</div>
       <div class="section"><span class="eyebrow">Program progress</span>${p ? `<button class="link-btn small" data-cact="client-pdf" data-uid="${esc(uid)}">${icon('share', 14)} Summary PDF</button>` : ''}</div>
       ${progs.length > 1 ? `<label class="field prog-select"><span>Show progress for</span><select data-cact="client-prog" data-uid="${esc(uid)}">

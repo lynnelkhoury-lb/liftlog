@@ -490,3 +490,7 @@ a.client-card:active { transform: scale(.99); }
   body.wide .cl-main { grid-column: 2; grid-row: 1 / span 2; }
 }
 .trainer-news { border-color: var(--accent); margin: 12px 0 4px; }
+.pl-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: none; width: 104px; }
+.pl-actions:empty { display: none; }
+.pl-actions .chip { justify-content: center; min-height: 34px; padding: 0 8px; font-size: 13px; gap: 4px; }
+.chip.danger-chip { color: var(--danger); }
