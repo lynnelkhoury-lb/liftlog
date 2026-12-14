@@ -53,7 +53,10 @@ async function shareInvite(code, as) {
     : `Join me on Lift Log so I can follow your training. Open this link to accept: ${url}`;
   if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); toast('Invite link copied. Paste it into a message'); }
-  catch (e) { prompt('Copy this invite link:', url); }
+  catch (e) {  // no clipboard access: show the link to copy by hand
+    sheet(`<h2 style="margin-bottom:6px">Invite link</h2><div class="muted small" style="margin-bottom:10px">Copy it and send it in a message.</div>
+      <input readonly value="${esc(url)}" onfocus="this.select()" style="margin-bottom:12px"><button class="btn" data-close>Done</button>`);
+  }
 }
 async function newInvite(as) {
   try {
@@ -389,9 +392,9 @@ async function coachSaveDraft(d) {
   try {
     if (!isNew && d.orig) {  // did they change it (or delete it) while we were editing?
       const theirs = await Backend.getClientProgram(t.uid, p.id), who = firstName(t.name) || 'Your client';
-      if (!theirs && !confirm(`${who} deleted this program from their app. Send it to them again?`)) { if (btn) btn.disabled = false; return; }
+      if (!theirs && !(await askUser(`${who} deleted this program from their app. Send it to them again?`, { ok: 'Send it again' }))) { if (btn) btn.disabled = false; return; }
       if (theirs && JSON.stringify(theirs) !== d.orig &&
-        !confirm(`${who} changed this program since you opened it. Save your version anyway? Their changes to it will be replaced (their logged workouts are kept).`)) { if (btn) btn.disabled = false; return; }
+        !(await askUser(`${who} changed this program since you opened it. Save your version anyway? Their changes to it will be replaced (their logged workouts are kept).`, { ok: 'Save my version', cancel: 'Keep theirs', title: 'They changed it too' }))) { if (btn) btn.disabled = false; return; }
     }
     await Backend.saveClientProgram(t.uid, p);
   }
@@ -407,8 +410,8 @@ async function removeClientProgram(uid, pid) {
   const c = Coach.clients[uid], p = c && c.state.programs.find(x => x.id === pid); if (!p) return;
   const logged = Object.keys(c.state.logs).some(k => k.startsWith(pid + '|') && entryHasData(c.state.logs[k])) || Object.keys(c.state.done).some(k => k.startsWith(pid + '|'));
   const who = firstName(clientTarget(uid).name) || 'your client';
-  if (logged) return alert(`${who} has already logged workouts in ${p.name}, so it can't be removed from here (that would delete their history). Ask them to delete it if they don't need it.`);
-  if (!confirm(`Remove ${p.name} from ${who}'s programs?`)) return;
+  if (logged) return tellUser(`${who} has already logged workouts in ${p.name}, so it can't be removed from here (that would delete their history). Ask them to delete it if they don't need it.`, "Can't remove this one");
+  if (!(await askUser(`Remove ${p.name} from ${who}'s programs?`, { ok: 'Remove', danger: true }))) return;
   try {
     await Backend.saveClientProgram(uid, { ...p, removedByTrainer: true, trainerAt: new Date().toISOString() });
     if (c.state.settings && c.state.settings.currentProgram === pid) toast('That was their current program; their app will pick another');
@@ -464,11 +467,11 @@ document.addEventListener('click', async ev => {
   else if (a === 'share-invite') shareInvite(t.dataset.code, t.dataset.as);
   else if (a === 'enter-code') enterInviteCode();
   else if (a === 'cancel-invite') {
-    if (!confirm('Cancel this invite? The link will stop working.')) return;
+    if (!(await askUser('Cancel this invite? The link will stop working.', { ok: 'Cancel invite', cancel: 'Keep it', danger: true }))) return;
     try { await Backend.cancelInvite(t.dataset.id); await coachLoadLinks(); location.hash.startsWith('#/clients') ? renderClients() : coachFillAccount(); } catch (e) { coachErr(e); }
   } else if (a === 'end-link') {
     const who = t.dataset.name || 'your trainer';
-    if (!confirm(`Remove ${who}? They will immediately stop seeing your training. You can invite them again later.`)) return;
+    if (!(await askUser(`Remove ${who}? They will immediately stop seeing your training. You can invite them again later.`, { ok: 'Remove', danger: true }))) return;
     try { await Backend.endLink(t.dataset.id); await coachLoadLinks(); coachFillAccount(); toast(`${who} removed`); } catch (e) { coachErr(e); }
   } else if (a === 'accept-invite') { t.disabled = true; await acceptInvite(t.dataset.code, t.dataset.from); t.disabled = false; }
   else if (a === 'decline-invite') location.hash = '#/';

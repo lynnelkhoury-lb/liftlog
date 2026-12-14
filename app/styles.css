@@ -500,3 +500,6 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
   .pl-actions { flex-direction: row; width: auto; align-items: center; }
   .pl-actions .chip { min-width: 96px; }
 }
+.ask-msg { font-size: 16px; line-height: 1.45; margin: 6px 0 18px; color: var(--text); }
+.btn.danger-solid { background: var(--danger); color: #fff; border-color: var(--danger); }
+.btn.danger-solid:active { filter: brightness(.9); }

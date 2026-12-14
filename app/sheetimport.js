@@ -131,7 +131,7 @@ function linesFromSheets(sheets) {
 // ---------- 4. UI
 async function importSheet(file) {
   if (/\.xls$/i.test(file.name) || file.type === 'application/vnd.ms-excel' && !/\.(xlsx|csv)$/i.test(file.name)) {
-    alert('This is an old Excel (.xls) file. Open it in Excel or Numbers and save it as .xlsx, then import that.'); return;
+    tellUser('This is an old Excel (.xls) file. Open it in Excel or Numbers and save it as .xlsx, then import that.'); return;
   }
   toast('Reading spreadsheet…');
   let prog;
@@ -139,7 +139,7 @@ async function importSheet(file) {
     const sheets = /\.csv$/i.test(file.name) || /csv/.test(file.type) ? readCsv(await file.text()) : await readXlsx(await file.arrayBuffer());
     prog = programFromPdfLines(linesFromSheets(sheets), file.name.replace(/\.(xlsx|xlsm|csv)$/i, ''));
   } catch (e) {
-    alert('Could not read this spreadsheet: ' + (e && e.message ? e.message : e)); return;
+    tellUser('Could not read this spreadsheet: ' + (e && e.message ? e.message : e)); return;
   }
   openImportedDraft(prog, file.name, 'spreadsheet');
 }

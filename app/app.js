@@ -730,7 +730,7 @@ async function afterLogin() {
 async function signOut() {
   await push();
   const c = readCache();
-  if (c && c.dirty && !confirm('Some changes have not reached the cloud yet (offline). Sign out anyway and lose them?')) return;
+  if (c && c.dirty && !(await askUser('Some changes have not reached the cloud yet (offline). Sign out anyway and lose them?', { ok: 'Sign out anyway', danger: true }))) return;
   localStorage.removeItem(cacheKey());
   await Backend.signOut();
   S = blank(); stopTimer(); location.hash = ''; showAuth('signin');
@@ -1162,17 +1162,30 @@ function renderAccount() {
     <p class="faint tiny" style="text-align:center">Lift Log v2 · your data is private to your account</p>`;
   coachFillAccount();
 }
-function sheet(html, onSubmit) {
+function sheet(html, onSubmit, onClose) {
   const bg = document.createElement('div'); bg.className = 'sheet-bg';
   bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
   document.body.appendChild(bg);
-  const close = () => bg.remove();
+  const close = () => { if (!bg.isConnected) return; bg.remove(); if (onClose) onClose(); };
   bg.addEventListener('click', ev => { if (ev.target === bg || ev.target.closest('[data-close]')) close(); });
   const form = bg.querySelector('form');
   if (form) form.addEventListener('submit', async ev => { ev.preventDefault(); if (await onSubmit(Object.fromEntries(new FormData(form)), form) !== false) close(); });
   const first = bg.querySelector('input,select,textarea'); if (first && !/Mobi/.test(navigator.userAgent)) first.focus();
   return close;
 }
+// In-app questions instead of the browser's confirm()/alert(): they look like the app, and work in
+// places that block browser pop-ups. askUser resolves true/false; tellUser resolves when dismissed.
+function askUser(msg, { ok = 'OK', cancel = 'Cancel', danger = false, title = '' } = {}) {
+  return new Promise(resolve => {
+    let answer = false;
+    const close = sheet(`${title ? `<h2 style="margin-bottom:6px">${esc(title)}</h2>` : ''}<p class="ask-msg">${esc(msg)}</p>
+      <div class="stack"><button class="btn ${danger ? 'danger-solid' : ''}" data-ask="yes">${esc(ok)}</button>
+      ${cancel ? `<button class="btn secondary" data-ask="no">${esc(cancel)}</button>` : ''}</div>`, null, () => resolve(answer));
+    document.querySelectorAll('[data-ask]').forEach(b => b.addEventListener('click', () => { answer = b.dataset.ask === 'yes'; close(); }));
+    const yes = document.querySelector('[data-ask="yes"]'); if (yes && !/Mobi/.test(navigator.userAgent)) yes.focus();
+  });
+}
+const tellUser = (msg, title) => askUser(msg, { cancel: '', title });
 function pickTimerSound() {
   const rows = () => [...Object.entries(TIMER_SOUNDS).map(([k, s]) => [k, s.name, s.hint]), ['off', 'Silent', 'Vibrate only']].map(([k, name, hint]) => {
     const on = timerSoundOn() ? timerTone() === k : k === 'off';
@@ -1325,10 +1338,10 @@ function programMenu(pid) {
     else if (a === 'delete') deleteProgram(pid);
   }));
 }
-function importData(obj) {
+async function importData(obj) {
   if (!obj || !Array.isArray(obj.programs)) throw new Error('This is not a Lift Log file');
   if (obj.type === 'wpa-backup') {
-    if ((S.programs.length || Object.keys(S.logs).length) && !confirm('Restore this backup? It replaces all training data in your account.')) return;
+    if ((S.programs.length || Object.keys(S.logs).length) && !(await askUser('Restore this backup? It replaces all training data in your account.', { ok: 'Restore backup', danger: true }))) return;
     const keepProfile = S.profile;
     S = normalize(obj);
     if (!obj.profile) S.profile = keepProfile;
@@ -1357,7 +1370,7 @@ document.addEventListener('submit', ev => {
   const f = ev.target.closest('form[data-form]');
   if (f) { ev.preventDefault(); onAuthSubmit(f); }
 });
-document.addEventListener('click', ev => {
+document.addEventListener('click', async ev => {
   const t = ev.target.closest('[data-act]');
   if (!t) return;
   const act = t.dataset.act, card = t.closest('.ex');
@@ -1392,7 +1405,7 @@ document.addEventListener('click', ev => {
       const p = prog(pid), day = daysFor(p, +week).find(d => d.id === did), ex = day.exercises.find(x => x.id === eid);
       const rec = recommend(p, +week, day, ex);
       if (!rec || !rec.weights) break;
-      if (entryHasData(S.logs[card.dataset.key]) && !confirm('Replace the weights you entered with the suggested ones?')) break;
+      if (entryHasData(S.logs[card.dataset.key]) && !(await askUser('Replace the weights you entered with the suggested ones?', { ok: 'Replace' }))) break;
       const prev = previousEntry(pid, +week, did, eid, ex.name);
       const e = entryFor(card);
       e.sets = rec.weights.map((w, i) => ({ w, r: (e.sets[i] && e.sets[i].r) || '' }));
@@ -1403,7 +1416,7 @@ document.addEventListener('click', ev => {
       const [pid, week, did, eid] = card.dataset.key.split('|');
       const prev = previousEntry(pid, +week, did, eid, card.dataset.name);
       if (!prev) break;
-      if (entryHasData(S.logs[card.dataset.key]) && !confirm('Replace what you entered with last time’s numbers?')) break;
+      if (entryHasData(S.logs[card.dataset.key]) && !(await askUser('Replace what you entered with last time’s numbers?', { ok: 'Replace' }))) break;
       const e = entryFor(card);
       e.sets = prev.e.sets.map(s => ({ w: s.w, r: s.r })); e.unit = prev.e.unit || 'kg'; e.each = !!prev.e.each;
       save(); rerenderCard(card); break;
@@ -1412,7 +1425,7 @@ document.addEventListener('click', ev => {
     case 'del-set': { const e = entryFor(card); if (e.sets.length > 1) e.sets.pop(); save(); rerenderCard(card); break; }
     case 'unit': { const e = entryFor(card); e.unit = e.unit === 'lb' ? 'kg' : 'lb'; save(); rerenderCard(card); break; }
     case 'each': { const e = entryFor(card); e.each = !e.each; save(); rerenderCard(card); break; }
-    case 'del-extra': if (confirm('Remove this added exercise for this week?')) { delete S.logs[card.dataset.key]; save(); card.remove(); } break;
+    case 'del-extra': if (await askUser('Remove this added exercise for this week?', { ok: 'Remove', danger: true })) { delete S.logs[card.dataset.key]; save(); card.remove(); } break;
     case 'add-extra': {
       sheet(`<h2 style="margin-bottom:14px">Add an exercise</h2><form>
         <label class="field"><span>Exercise name</span><input name="name" list="exNames" required placeholder="e.g. Leg Curls"></label>
@@ -1437,7 +1450,7 @@ document.addEventListener('click', ev => {
     case 'edit-profile': editProfile(); break;
     case 'pick-timer-sound': pickTimerSound(); break;
     case 'log-bw': logBodyweight(); break;
-    case 'del-bw': if (confirm('Delete this weight entry?')) { S.bodyweight = S.bodyweight.filter(b => b.date !== t.dataset.date); save(); renderAccount(); } break;
+    case 'del-bw': if (await askUser('Delete this weight entry?', { ok: 'Delete', danger: true })) { S.bodyweight = S.bodyweight.filter(b => b.date !== t.dataset.date); save(); renderAccount(); } break;
     case 'set-current': S.settings.currentProgram = t.dataset.id; S.settings.currentSetAt = new Date().toISOString(); save(); renderAccount(); break;
     case 'del-program': deleteProgram(t.dataset.id); break;
     case 'style-info': openStyleInfo(t.dataset.id); break;
@@ -1446,7 +1459,8 @@ document.addEventListener('click', ev => {
     case 'change-pass': changePassword(); break;
     case 'signout': signOut(); break;
     case 'wipe':
-      if (confirm('Delete ALL your programs, logs and progress? This cannot be undone. Download a backup first if unsure.') && confirm('Really delete everything?')) {
+      if (await askUser('Delete ALL your programs, logs and progress? This cannot be undone. Download a backup first if unsure.', { ok: 'Delete everything', danger: true })
+        && await askUser('Really delete everything? There is no way to get it back.', { ok: 'Yes, delete it all', danger: true })) {
         const profile = S.profile; S = blank(); S.profile = profile; save(); toast('Training data deleted'); location.hash = '#/'; route();
       }
       break;
@@ -1490,8 +1504,8 @@ $('#fileInput').addEventListener('change', async ev => {
   if (!f) return;
   if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') return importPdf(f);
   if (/\.(xlsx|xlsm|xls|csv)$/i.test(f.name) || /spreadsheet|ms-excel|csv/.test(f.type)) return importSheet(f);
-  if (coachImportTarget()) { coachTarget = null; return alert('For a client, import a PDF or Excel program file.'); }
-  try { importData(JSON.parse(await f.text())); } catch (e) { alert('Could not import: ' + e.message); }
+  if (coachImportTarget()) { coachTarget = null; return tellUser('For a client, import a PDF or Excel program file.'); }
+  try { await importData(JSON.parse(await f.text())); } catch (e) { tellUser('Could not import: ' + e.message); }
 });
 
 // =====================================================================================

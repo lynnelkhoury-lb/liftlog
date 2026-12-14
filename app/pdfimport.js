@@ -295,7 +295,7 @@ async function importPdf(file) {
     const lines = await extractPdfLines(new Uint8Array(await file.arrayBuffer()));
     prog = programFromPdfLines(lines, file.name);
   } catch (e) {
-    alert('Could not read this PDF: ' + (e && e.message ? e.message : e)); return;
+    tellUser('Could not read this PDF: ' + (e && e.message ? e.message : e)); return;
   }
   openImportedDraft(prog, file.name, 'PDF');
 }
@@ -303,7 +303,7 @@ async function importPdf(file) {
 function openImportedDraft(prog, fileName, kind) {
   const days = prog.variants[0].days, exCount = days.reduce((a, d) => a + d.exercises.length, 0);
   if (!exCount) {
-    alert(kind === 'PDF' ? 'No exercises were found in this PDF (it may be a scanned image). The builder will open so you can type the program in.' : 'No exercises were found in this spreadsheet. It needs a header row like Exercise | Sets | Reps. The builder will open so you can type the program in.');
+    tellUser(kind === 'PDF' ? 'No exercises were found in this PDF (it may be a scanned image). The builder will open so you can type the program in.' : 'No exercises were found in this spreadsheet. It needs a header row like Exercise | Sets | Reps. The builder will open so you can type the program in.');
     prog.variants[0].days = [blankDay(1)];
   }
   prog.variants[0].days.forEach(d => d.exercises.forEach(e => ['sets', 'reps', 'rest', 'tempo', 'notes'].forEach(f => { if (e[f] == null) e[f] = ''; })));

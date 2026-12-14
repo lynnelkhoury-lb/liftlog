@@ -170,7 +170,7 @@ document.addEventListener('change', ev => {
   if (draft && location.hash.startsWith('#/build') && ev.target.dataset.bp === 'style') draft.p.style = ev.target.value;
 });
 const swap = (a, i, j) => { if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; };
-document.addEventListener('click', ev => {
+document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-bact]'); if (!b || !draft) return;
   const v = draft.p.variants[draft.vi], di = +b.dataset.d, ei = +b.dataset.e;
   switch (b.dataset.bact) {
@@ -179,7 +179,7 @@ document.addEventListener('click', ev => {
     case 'ex-up': swap(v.days[di].exercises, ei, ei - 1); return rerenderBuilder();
     case 'ex-down': swap(v.days[di].exercises, ei, ei + 1); return rerenderBuilder();
     case 'day-add': v.days.push(blankDay(v.days.length + 1)); return rerenderBuilder(`[data-bd="${v.days.length - 1}"][data-f="title"]`);
-    case 'day-del': if (v.days[di].exercises.some(e => e.name.trim()) && !confirm(`Remove ${v.days[di].name || 'this workout'} from the plan? Anything you already logged for it is kept.`)) return;
+    case 'day-del': if (v.days[di].exercises.some(e => e.name.trim()) && !(await askUser(`Remove ${v.days[di].name || 'this workout'} from the plan? Anything you already logged for it is kept.`, { ok: 'Remove', danger: true }))) return;
       v.days.splice(di, 1); return rerenderBuilder();
     case 'day-up': swap(v.days, di, di - 1); return rerenderBuilder();
     case 'day-down': swap(v.days, di, di + 1); return rerenderBuilder();
