@@ -596,7 +596,7 @@ const COACH_STYLE = { up: [icon('trendingUp', 16), 'good'], plateau: [icon('chev
 // =====================================================================================
 // Charts
 // =====================================================================================
-function sparkline(vals, color = '#c9c6bf') {
+function sparkline(vals, color = '#a3a3a3') {
   if (vals.length < 2) return '<svg class="spark"></svg>';
   const W = 72, H = 28, lo = Math.min(...vals), hi = Math.max(...vals), r = hi - lo || 1;
   const pts = vals.map((v, i) => `${(i * (W - 4) / (vals.length - 1) + 2).toFixed(1)},${(H - 3 - (v - lo) / r * (H - 6)).toFixed(1)}`);
@@ -626,9 +626,9 @@ function areaChart(points, id, unit = 'kg') {
     
     ${ticks.map(t => `<line x1="${pl}" x2="${W - pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(255,255,255,.05)"/><text x="${pl - 6}" y="${Y(t) + 3.5}" font-size="10" fill="#90959d" text-anchor="end">${Math.round(t)}</text>`).join('')}
     ${groups}
-    <path d="${area}" fill="rgba(241,239,234,.06)"/>
-    <path d="${line}" fill="none" stroke="#f1efea" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-    ${points.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="${i === points.length - 1 ? 5 : 3.5}" fill="${p.pr ? '#f2c14e' : '#f1efea'}" stroke="#1b1d21" stroke-width="2"/>
+    <path d="${area}" fill="rgba(212,242,90,.08)"/>
+    <path d="${line}" fill="none" stroke="#f2f2f2" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${points.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="${i === points.length - 1 ? 5 : 3.5}" fill="${p.pr ? '#d4f25a' : '#f2f2f2'}" stroke="#151515" stroke-width="2"/>
       <rect x="${X(i) - 12}" y="${pt}" width="24" height="${H - pt - pb}" fill="transparent" data-tip="${esc(fmtNum(p.v) + ' ' + unit)}" data-sub="${esc(p.tip)}" data-act="chart-tip"/>`).join('')}
   </svg>`;
 }
@@ -793,7 +793,7 @@ function currentSwitcher(shown) {
 function ring(frac, size = 64, stroke = 7) {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r;
   return `<svg viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${stroke}"/>
-    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${frac >= 1 ? '#4cc38a' : '#f2c14e'}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/></svg>`;
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${frac >= 1 ? '#d4f25a' : '#d4f25a'}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - frac)}"/></svg>`;
 }
 
 function renderHome() {
@@ -805,29 +805,42 @@ function renderHome() {
   const wd = programWeeksDone(p);
   setTitle('Workout');
   const first = (S.profile.name || '').split(' ')[0];
+  const hr = new Date().getHours(), hello = hr < 5 ? 'Good evening' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+  const pr = programProgress(p), weeks = p.weeks || 5;
+  const next = v.days.find(d => !isDayDone(p.id, week, d.id));
+  const sched = schedOf(p);
   view.innerHTML = `
-    <div class="large-title">${first ? `Hi, ${esc(first)}` : 'Your training'}</div>
+    <div class="home-date">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
+    <div class="large-title">${first ? `${hello}, ${esc(first)}` : hello}</div>
     ${trainerNewsBanner()}
     ${missedPrompt()}
     ${currentSwitcher(p)}
-    <div class="hero">
-      <button class="picker" data-act="open-programs" aria-label="Change program">
-        <span class="grow"><span class="eyebrow">Program</span><b>${esc(p.name)}</b></span>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
-      </button>
-      ${styleChips(p)}
-      <div class="hero-stats">
-        <div class="ring">${ring(wd / (p.weeks || 5))}<b class="num">${wd}/${p.weeks || 5}</b></div>
-        <div class="grow">
-          <div class="eyebrow">Weeks complete</div>
-          <div style="font-weight:650;margin-top:2px">${wd === (p.weeks || 5) ? 'Program finished' : `Week ${week}: ${ws.done} of ${ws.total} workouts done`}</div>
-          ${p.variants.length > 1 ? `<div class="muted small">Using ${esc(v.label || '')}</div>` : ''}
-          ${schedOf(p) ? `<div class="muted small">${esc(fmtRange(schedOf(p).start, schedOf(p).end))} · <button class="link-btn tiny" data-sact="my-dates" data-pid="${esc(p.id)}">Change dates</button></div>`
-            : `<button class="link-btn tiny" data-sact="my-dates" data-pid="${esc(p.id)}">Set start & end dates</button>`}
-        </div>
+    <div class="hero v2">
+      <div class="hero-top">
+        <button class="hero-prog" data-act="open-programs" aria-label="Change program, now ${esc(p.name)}">
+          <b>${esc(p.name)}</b><span>· week ${week} of ${weeks}</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        ${pr.lastWeek ? '<span class="pill good">Last week</span>' : pr.ended ? '<span class="pill neutral">Finished</span>' : ''}
       </div>
+      <div class="hero-num">
+        <div><div class="big">${pr.pct}<small>%</small></div><div class="cap">${pr.done} of ${pr.total} workouts done${wd ? ` · ${wd} week${wd === 1 ? '' : 's'} complete` : ''}</div></div>
+      </div>
+      <div class="seg" role="img" aria-label="${wd} of ${weeks} weeks complete">${Array.from({ length: weeks }, (_, i) => { const st = weekStatus(p, i + 1); return `<i class="${st.complete ? 'on' : st.done ? 'part' : ''}"></i>`; }).join('')}</div>
+      <div class="hero-foot">
+        ${styleChips(p)}
+        ${sched ? `<span class="muted">${esc(fmtRange(sched.start, sched.end))} · <button class="link-btn tiny" data-sact="my-dates" data-pid="${esc(p.id)}">Change dates</button></span>`
+          : `<button class="link-btn tiny" data-sact="my-dates" data-pid="${esc(p.id)}">Set start and end dates</button>`}
+      </div>
+      ${p.variants.length > 1 ? `<div class="muted small" style="margin-top:8px">Using ${esc(v.label || '')}</div>` : ''}
     </div>
-    <div class="weeks">
+    ${next ? `<div class="today-card">
+      <div class="eb">Up next · week ${week}</div>
+      <h2>${esc(next.name)}${next.title ? ` · ${esc(next.title)}` : ''}</h2>
+      <div class="sub">${esc(next.exercises.slice(0, 3).map(x => x.name).join(', '))}${next.exercises.length > 3 ? ` +${next.exercises.length - 3} more` : ''}</div>
+      <a class="btn" href="#/day/${p.id}/${week}/${next.id}">Start workout ${icon('chevronRight', 18)}</a>
+    </div>` : ''}
+    <div class="weeks" style="grid-template-columns:repeat(${Math.min(p.weeks || 5, 6)}, minmax(0, 1fr))">
       ${Array.from({ length: p.weeks || 5 }, (_, i) => i + 1).map(w => {
         const st = weekStatus(p, w);
         return `<button data-act="pick-week" data-week="${w}" class="${w === week ? 'on' : ''} ${st.complete ? 'complete' : ''}">
@@ -1116,7 +1129,7 @@ function renderExercise(key) {
         ${g.items.map(s => `<div class="session">
           <div class="row"><b>${periodLabel(s.pid, s.week)}</b><span class="muted small">${esc(dayName(s))}</span>${isPR(s.pid, s.week, s.e) ? '<span class="badge">PR</span>' : ''}<span class="spacer"></span>
             <a class="chip" href="#/day/${s.pid}/${s.week}/${s.did}">Open</a></div>
-          <div class="small" style="margin-top:4px;color:#c9cdd4">${esc(fmtEntry(s.e)) || '<span class="muted">—</span>'}</div>
+          <div class="small" style="margin-top:4px;color:#d6d6d6">${esc(fmtEntry(s.e)) || '<span class="muted">—</span>'}</div>
           ${norm(s.e.name) !== key ? `<div class="faint tiny">logged as “${esc(s.e.name)}”</div>` : ''}
         </div>`).join('')}`).join('')}
     </div>`;

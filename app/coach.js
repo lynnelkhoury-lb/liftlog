@@ -54,6 +54,7 @@ function rememberPeople(links) {
   if (changed) save();
 }
 const personName = uid => (S.settings.people || {})[uid] || '';
+const longDate = t => { try { return t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''; } catch (e) { return ''; } };
 const monthYear = t => { try { return new Date(t).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); } catch (e) { return ''; } };
 // past links grouped per person (skipping anyone I'm linked with again now)
 function pastPeople(role) {
@@ -159,7 +160,7 @@ async function coachFillAccount() {
     ${active.map(l => `<div class="list-item" style="flex-wrap:wrap">
         <div class="avatar" style="width:40px;height:40px;font-size:15px">${esc(initialsOf(l.otherName))}</div>
         <div class="grow"><div style="font-weight:600">${esc(l.otherName || 'Your trainer')}</div>
-          <div class="muted small">Your trainer · since ${esc((l.accepted_at || '').slice(0, 10))} · sees your programs and workouts</div></div>
+          <div class="muted small">Your trainer · since ${esc(longDate(l.accepted_at))} · sees your programs and workouts</div></div>
         <button class="chip" data-cact="end-link" data-id="${esc(l.id)}" data-name="${esc(l.otherName)}">Remove</button>
         <label class="share-row"><input type="checkbox" class="switch-input" data-cact="share" data-id="${esc(l.id)}" ${l.share_profile ? 'checked' : ''}>
           <span class="switch" aria-hidden="true"></span><span class="grow small">Also share my profile and bodyweight</span></label>
@@ -208,7 +209,9 @@ function clientGlance(state) {
     const watch = [...new Set([...curs, cur].filter(p => p && p.kind !== 'single'))];
     for (const p of watch) {
       const x = programProgress(p);
-      if (x.lastWeek) alerts.push({ type: 'last', p, x });
+      // undated programs: only remind while they're actually being trained (a workout in the last 14 days)
+      const active = x.sched || Object.entries(S.done).some(([k, d]) => k.startsWith(p.id + '|') && /^\d{4}/.test(d) && daysBetween(d.slice(0, 10), todayLocal()) <= 14);
+      if (x.lastWeek && active) alerts.push({ type: 'last', p, x });
       else if (x.ended && x.sched && daysBetween(x.sched.end, todayLocal()) <= 21 &&
         !watch.some(q => q !== p && sourceOf(q) === sourceOf(p) && !programProgress(q).ended)) alerts.push({ type: 'ended', p, x });
     }
@@ -283,10 +286,10 @@ async function renderClients() {
     </div>` : ''}
     ${alerts.length ? `<div class="section"><span class="eyebrow">Reminders</span></div><div class="card flush">
       ${alerts.map(a => `<div class="list-item"><div class="icon-tile ${a.type === 'last' ? 'pr-tile' : ''}">${icon(a.type === 'last' ? 'flag' : 'calendar', 18)}</div>
-        <div class="grow"><div style="font-weight:600">${esc(a.l.otherName || 'Client')}: ${a.type === 'last' ? 'last week of' : 'finished'} ${esc(a.p.name)}</div>
-          <div class="muted small">${a.type === 'last' ? (a.x.sched ? `Ends ${fmtShort(a.x.sched.end)}${a.x.daysLeft != null ? ` · ${a.x.daysLeft <= 0 ? 'today' : a.x.daysLeft === 1 ? '1 day left' : a.x.daysLeft + ' days left'}` : ''}` : `Week ${a.x.weeks} of ${a.x.weeks}`) + '. Time to prepare their next program.'
-            : `Ended ${fmtShort(a.x.sched.end)} and nothing new is set up yet.`}</div></div>
-        <button class="chip on" data-cact="assign" data-uid="${esc(a.l.other)}">Assign next</button></div>`).join('')}</div>` : ''}
+        <div class="grow"><div style="font-weight:600">${esc(a.l.otherName || 'Client')}</div>
+          <div class="muted small">${a.type === 'last' ? `Last week of ${esc(a.p.name)}${a.x.sched ? ` · ${a.x.daysLeft <= 0 ? 'ends today' : a.x.daysLeft === 1 ? '1 day left' : a.x.daysLeft + ' days left'}` : ''}`
+            : `Finished ${esc(a.p.name)} on ${fmtShort(a.x.sched.end)} · nothing new yet`}</div></div>
+        <button class="chip on" data-cact="assign" data-uid="${esc(a.l.other)}" aria-label="Assign the next program to ${esc(a.l.otherName || 'this client')}">Assign next</button></div>`).join('')}</div>` : ''}
     ${data.length ? '<div class="section"><span class="eyebrow">Your clients</span></div>' : ''}
     ${data.length ? '<div class="clients-grid">' + data.map(({ l, d, g }) => {
       if (!d) return `<div class="card list-item"><div class="grow"><b>${esc(l.otherName || 'Client')}</b><div class="muted small">Could not load (offline?)</div></div></div>`;
@@ -373,7 +376,7 @@ async function renderClient(uid) {
     }
     return `
       <div class="row" style="gap:14px;margin:6px 0 16px"><div class="avatar" style="width:56px;height:56px;font-size:21px">${esc(initialsOf(l.otherName))}</div>
-        <div class="grow"><h2>${esc(l.otherName || 'Client')}</h2><div class="muted small">Your client since ${esc((l.accepted_at || '').slice(0, 10))} · last workout ${esc(agoText(g.last))}</div></div></div>
+        <div class="grow"><h2>${esc(l.otherName || 'Client')}</h2><div class="muted small">Your client since ${esc(longDate(l.accepted_at))} · last workout ${esc(agoText(g.last))}</div></div></div>
       <div class="glance card"><div><b class="num">${g.week}</b><span>workouts, last 7 days</span></div><div><b class="num">${g.programs}</b><span>programs</span></div><div><b class="num ${g.prs ? 'pr-num' : ''}">${g.prs}</b><span>PRs, last 2 weeks</span></div></div>
       <div class="cl-cols"><div class="cl-prof">
       ${d.shared ? `<div class="section"><span class="eyebrow">Profile</span><span class="muted tiny">shared by ${esc(firstName(l.otherName) || 'them')}</span></div><div class="card flush">
@@ -567,7 +570,7 @@ function exerciseDetail(x, uid, multi) {
     ${pts.length > 1 ? '<div class="faint tiny" style="margin:6px 0 4px">Tap the chart to see each session. Gold dots are PRs.</div>' : ''}
     <div class="ex-sessions">${x.h.slice().reverse().map(s => { const dd = S.done[dayKey(s.pid, s.week, s.did)];
       return `<div class="session"><div class="row" style="gap:8px"><b>Week ${s.week}</b><span class="muted small">${esc(dayName(s))}${multi && s.p ? ' · ' + esc(s.p.name) : ''}</span>${isPR(s.pid, s.week, s.e) ? '<span class="badge">PR</span>' : ''}<span class="spacer"></span><span class="faint tiny">${/^\d{4}/.test(dd || '') ? esc(fmtShort(dd)) : ''}</span></div>
-        <div class="small" style="margin-top:4px;color:#c9cdd4">${esc(fmtEntry(s.e)) || '<span class="muted">—</span>'}</div></div>`; }).join('')}</div>
+        <div class="small" style="margin-top:4px;color:#d6d6d6">${esc(fmtEntry(s.e)) || '<span class="muted">—</span>'}</div></div>`; }).join('')}</div>
   </div>`;
 }
 function refreshExerciseProgress(uid) {
