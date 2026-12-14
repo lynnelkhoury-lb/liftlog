@@ -293,7 +293,14 @@ function fmtEntry(e) {
   return parts.join(' — ');
 }
 // Timed sets: "45s", "1 min", "0:30", "30''" -> seconds (0 if the plan isn't a time)
-const timedSecs = txt => /\d\s*(s|sec|secs|seconds|min|mins|minutes)\b|\d\s*:\s*\d\d|\d\s*['"’”]/i.test(String(txt || '')) ? parseRest(txt) : 0;
+// A plan that starts with a rep count is reps, even if it mentions a pause or hold: "10 (2s hold)", "8 w/ 3s pause"
+const REP_COUNT = /^\d+(?:\s*[-–]\s*\d+)?(?!\s*(?:[\d.:'"’”\-–]|s\b|secs?\b|seconds?\b|mins?\b|minutes?\b))/;
+function timedSecs(txt) {
+  let t = String(txt || '').toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').trim();
+  t = t.replace(/^\d+\s*[x×]\s*/, '');  // "3 x 30s": the time per set
+  if (REP_COUNT.test(t) || /pause|tempo/.test(t)) return 0;  // a pause is part of a rep, not the set's time
+  return /\d\s*(s|sec|secs|seconds|min|mins|minutes)\b|\d\s*:\s*\d\d|\d\s*['"’”]/.test(t) ? parseRest(t.replace(/^[^\d]+/, '')) : 0;
+}
 const isHoldName = name => /hang|plank|hold|wall sit|l-sit|hollow|dead bug hold|isometric/i.test(name) && !/tap|drag|jack|walk|raise|pull|row/i.test(name);
 const fmtSecs = n => n < 60 ? `${n}s` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 function parseRest(r) {                              // "90s", "2 min", "1:30", "1'30\"", "1 min 30s" -> seconds
@@ -450,7 +457,7 @@ function recommend(p, week, day, ex) {
   const h = historyFor(key).filter(x => x.idx < cur);
   if (!h.length) {
     const loaded = /weighted|cable|dumbbell|barbell|kettlebell|machine|medicine ball|band/i.test(ex.name);
-    const timed = !loaded && (/hang|plank|hold|wall sit/i.test(ex.name) && !/tap|drag|jack|walk|raise|pull/i.test(ex.name) || /\d\s*(s|sec|secs|seconds|min)\b|\d:\d\d/i.test(ex.reps || ''));
+    const timed = !loaded && (/hang|plank|hold|wall sit/i.test(ex.name) && !/tap|drag|jack|walk|raise|pull/i.test(ex.name) && !REP_COUNT.test(String(ex.reps || '').trim()) || timedSecs(ex.reps) > 0);
     const bw = !loaded && (sty === 'calisthenics' && !/leg press|machine|smith/i.test(ex.name)) || !loaded && /pistol|air squat|muscle ?ups?|handstand|l-?sit|lever|nordic|plank|crunch|v-?ups?|sit-?ups?|knee raise|leg raise|heel touch|hollow|push-?ups?|pull-?ups?|chin-?ups?|dips?\b|burpee|mountain climber|bird dog|dead ?bug|flutter|scissor|russian twist|bicycle/i.test(ex.name);
     if (timed) return { status: 'new', title: 'First time', text: 'Tap the lime play button to time each set: the time is logged for you, then your rest starts. Leave weight empty. Next time I’ll give you a time to beat.' };
     if (bw) return { status: 'new', title: 'First time', text: 'Bodyweight: log the reps you get each set in the reps box and leave weight empty. Next time I’ll tell you how to progress.' };
@@ -980,7 +987,7 @@ function exCard(p, week, day, ex) {
       <span class="ex-timers">${(() => {
         const secs = (perSetReps || [ex.reps || '']).map(timedSecs);
         if (secs.some(Boolean)) return `<button class="chip work" data-act="set-timer" data-secs="${secs.join(',')}" data-rest="${rest}" aria-label="Start the set timer">${icon('play', 14)}${esc(fmtSecs(secs.find(Boolean)))}</button>`;
-        if (!ex.extra && isHoldName(ex.name)) return `<button class="chip work" data-act="set-timer" data-secs="0" data-rest="${rest}" aria-label="Start a stopwatch for this set">${icon('play', 14)}Time it</button>`;
+        if (!ex.extra && isHoldName(ex.name) && !REP_COUNT.test(String(ex.reps || '').trim())) return `<button class="chip work" data-act="set-timer" data-secs="0" data-rest="${rest}" aria-label="Start a stopwatch for this set">${icon('play', 14)}Time it</button>`;
         return '';
       })()}
       ${rest ? `<button class="chip accent" data-act="timer" data-sec="${rest}" aria-label="Start ${esc(ex.rest)} rest timer">${icon('timer', 16)}${esc(ex.rest)}</button>` : ''}</span>
