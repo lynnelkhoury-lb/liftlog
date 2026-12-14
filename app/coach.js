@@ -330,8 +330,9 @@ function pastClientsSection() {
 }
 
 // ---------- #/client/<id> (trainer): one client's training
-const clientUi = { pid: null };
+const clientUi = { pid: null, exProg: 'all', ex: null, metric: 'max', exQ: '' };
 async function renderClient(uid) {
+  if (clientUi.uid !== uid) Object.assign(clientUi, { uid, pid: null, exProg: 'all', ex: null, exQ: '' });
   coachWide(true); setTab('clients'); setTitle('Client', '#/clients');
   if (!Coach.links) { try { await coachLoadLinks(); } catch (e) { /* shown below */ } }
   const l = (Coach.links || []).find(x => x.role === 'trainer' && x.other === uid && x.status === 'active');
@@ -395,6 +396,7 @@ async function renderClient(uid) {
         ${progs.map(x => `<option value="${esc(x.id)}" ${x.id === clientUi.pid ? 'selected' : ''}>${esc(x.name)}${isCur(x.id) ? '  (current)' : !g.curKnown && x.id === curId ? '  (latest trained)' : ''}</option>`).join('')}</select></label>` : ''}
       <div class="card">${p ? `<div style="font-weight:700;margin-bottom:2px">${esc(p.name)} ${curPill(p.id)}</div><div class="muted small" style="margin-bottom:10px">${esc(styleOf(p).short)} · top set each week (weight × reps)</div>${matrix}` : '<div class="muted small">No programs yet.</div>'}</div>
       ${p && p.kind !== 'single' ? weekByWeekCard(p, uid) : ''}
+      <div id="exProg">${exerciseProgress(uid)}</div>
       </div><div class="cl-recent">
       <div class="section"><span class="eyebrow">Recent workouts</span></div>
       <div class="card">${recent || '<div class="muted small">No workouts marked done yet.</div>'}</div>
@@ -517,6 +519,61 @@ async function removeClientProgram(uid, pid) {
     renderClient(uid);
   } catch (e) { coachErr(e); }
 }
+// ---------- per-exercise progress (trainer): all programs, or one program's workouts only. Runs inside withState.
+const EX_METRICS = { max: ['Heaviest', () => maxKg], orm: ['Est. 1RM', () => est1RM], vol: ['Volume', () => volumeKg] };
+function exerciseProgress(uid) {
+  const progs = S.programs.filter(p => Object.keys(S.logs).some(k => k.startsWith(p.id + '|')));
+  if (clientUi.exProg !== 'all' && !progs.some(p => p.id === clientUi.exProg)) clientUi.exProg = 'all';
+  const f = clientUi.exProg, inScope = s => f === 'all' || s.pid === f;
+  const exs = allExercises().map(x => {
+    const h = x.h.filter(inScope), pts = h.map(s => maxKg(s.e)).filter(v => v != null);
+    const first = pts[0], best = pts.length ? Math.max(...pts) : null, last = pts[pts.length - 1];
+    return { ...x, h, pts, best, last, gain: pts.length > 1 && first ? (last - first) / first : null, lastIdx: h.length ? h[h.length - 1].idx : 0 };
+  }).filter(x => x.h.length).sort((a, b) => b.lastIdx - a.lastIdx || a.name.localeCompare(b.name));
+  const q = clientUi.exQ.toLowerCase(), shown = q ? exs.filter(x => x.name.toLowerCase().includes(q)) : exs;
+  const head = `<div class="section"><span class="eyebrow">Exercise progress</span><span class="faint tiny">${exs.length} exercise${exs.length === 1 ? '' : 's'}</span></div>`;
+  if (!Object.keys(S.logs).length) return head + '<div class="card"><div class="muted small">No logged sets yet.</div></div>';
+  return head + `<div class="card">
+    <div class="ex-filters">
+      <label class="field" style="margin:0"><span>Workouts from</span><select data-cact="client-exprog" data-uid="${esc(uid)}">
+        <option value="all" ${f === 'all' ? 'selected' : ''}>All programs</option>
+        ${progs.map(p => `<option value="${esc(p.id)}" ${f === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      ${exs.length > 6 ? `<label class="field" style="margin:0"><span>Find</span><input type="search" data-cact="client-exq" data-uid="${esc(uid)}" value="${esc(clientUi.exQ)}" placeholder="Exercise name"></label>` : ''}
+    </div>
+    <div class="ex-list">${shown.map(x => {
+      const open = clientUi.ex === x.key;
+      return `<div class="ex-item ${open ? 'open' : ''}"><button class="ex-row" data-cact="client-ex" data-uid="${esc(uid)}" data-key="${esc(x.key)}" aria-expanded="${open}">
+        <div class="grow" style="text-align:left"><div style="font-weight:600">${esc(x.name)}</div>
+          <div class="muted small">${x.best != null ? `Best <b class="num" style="color:var(--text)">${fmtNum(x.best)} kg</b> · ` : ''}${x.h.length} session${x.h.length === 1 ? '' : 's'}</div></div>
+        ${x.pts.length > 1 ? sparkline(x.pts) : ''}
+        ${x.gain != null ? `<span class="pill ${x.gain > 0 ? 'good' : x.gain < 0 ? 'down' : 'neutral'} num">${x.gain > 0 ? '+' : ''}${Math.round(x.gain * 100)}%</span>` : ''}
+        <span class="faint">${icon(open ? 'chevronUp' : 'chevronDown', 16)}</span></button>
+        ${open ? exerciseDetail(x, uid, f === 'all') : ''}</div>`; }).join('') || '<div class="muted small" style="padding:10px 0">No exercise matches.</div>'}</div></div>`;
+}
+function exerciseDetail(x, uid, multi) {
+  const avail = Object.entries(EX_METRICS).filter(([, m]) => x.h.some(s => m[1]()(s.e) != null));
+  const mk = avail.some(([k]) => k === clientUi.metric) ? clientUi.metric : (avail[0] || ['max'])[0], fn = EX_METRICS[mk][1]();
+  let best = null;
+  const pts = x.h.map(s => ({ s, v: fn(s.e) })).filter(o => o.v != null).map(o => {
+    const pr = best != null && o.v > best + 0.01; best = Math.max(best || 0, o.v);
+    const date = /^\d{4}/.test(S.done[dayKey(o.s.pid, o.s.week, o.s.did)] || '') ? fmtShort(S.done[dayKey(o.s.pid, o.s.week, o.s.did)]) : '';
+    return { v: o.v, pr, tip: `${o.s.p ? o.s.p.name : ''} · Week ${o.s.week}${date ? ' · ' + date : ''}`, group: multi && o.s.p ? o.s.p.name.slice(0, 14) : '' };
+  });
+  const last = pts.length ? pts[pts.length - 1].v : null;
+  return `<div class="ex-detail">
+    ${avail.length > 1 ? `<div class="metric-tabs">${avail.map(([k, m]) => `<button class="chip ${k === mk ? 'on' : ''}" data-cact="client-metric" data-uid="${esc(uid)}" data-v="${k}">${m[0]}</button>`).join('')}</div>` : ''}
+    <div class="readout"><span class="v num">${last != null ? fmtNum(last) : '–'}</span><span class="muted">kg · latest</span></div>
+    ${pts.length > 1 ? areaChart(pts, 'cex') : '<div class="muted small">Needs at least 2 sessions to draw a chart.</div>'}
+    ${pts.length > 1 ? '<div class="faint tiny" style="margin:6px 0 4px">Tap the chart to see each session. Gold dots are PRs.</div>' : ''}
+    <div class="ex-sessions">${x.h.slice().reverse().map(s => { const dd = S.done[dayKey(s.pid, s.week, s.did)];
+      return `<div class="session"><div class="row" style="gap:8px"><b>Week ${s.week}</b><span class="muted small">${esc(dayName(s))}${multi && s.p ? ' · ' + esc(s.p.name) : ''}</span>${isPR(s.pid, s.week, s.e) ? '<span class="badge">PR</span>' : ''}<span class="spacer"></span><span class="faint tiny">${/^\d{4}/.test(dd || '') ? esc(fmtShort(dd)) : ''}</span></div>
+        <div class="small" style="margin-top:4px;color:#c9cdd4">${esc(fmtEntry(s.e)) || '<span class="muted">—</span>'}</div></div>`; }).join('')}</div>
+  </div>`;
+}
+function refreshExerciseProgress(uid) {
+  const c = Coach.clients[uid], box = document.getElementById('exProg'); if (!c || !box) return;
+  box.innerHTML = withState(c.state, () => exerciseProgress(uid));
+}
 function weekByWeekCard(p, uid) {
   const rows = weekReport(p), s = schedOf(p), mine = p.from && p.from.id === Backend.user().id;
   return `<div class="section"><span class="eyebrow">Week by week</span>${mine ? `<button class="link-btn small" data-cact="client-dates" data-uid="${esc(uid)}" data-pid="${esc(p.id)}">${icon('calendar', 14)} ${s ? 'Change dates' : 'Set dates'}</button>` : ''}</div>
@@ -623,6 +680,8 @@ document.addEventListener('click', async ev => {
   else if (a === 'client-report') clientPdf(t.dataset.uid, false);
   else if (a === 'assign') assignProgram(t.dataset.uid);
   else if (a === 'client-dates') trainerProgramDates(t.dataset.uid, t.dataset.pid);
+  else if (a === 'client-ex') { clientUi.ex = clientUi.ex === t.dataset.key ? null : t.dataset.key; refreshExerciseProgress(t.dataset.uid); }
+  else if (a === 'client-metric') { clientUi.metric = t.dataset.v; refreshExerciseProgress(t.dataset.uid); }
   else if (a === 'stop-coaching') {
     const uid = t.dataset.uid, who = clientTarget(uid).name || 'this client', fn = firstName(who) || 'They';
     if (!(await askUser(`${fn} keeps all their programs and workouts, including the ones you wrote. You stop seeing their training straight away. The programs you wrote for them stay in your library. They can invite you again later.`,
@@ -650,10 +709,16 @@ document.addEventListener('click', async ev => {
     route();
   }
 });
+document.addEventListener('input', ev => {  // exercise search: filter the rows in place (keeps the keyboard open)
+  const t = ev.target; if (!t.matches || !t.matches('[data-cact="client-exq"]')) return;
+  clientUi.exQ = t.value; const q = t.value.trim().toLowerCase();
+  document.querySelectorAll('#exProg .ex-item').forEach(el => { el.hidden = !!q && !el.querySelector('.ex-row .grow div').textContent.toLowerCase().includes(q); });
+});
 document.addEventListener('change', async ev => {
   const t = ev.target.closest('input[data-cact], select[data-cact]');
   if (!t) return;
   if (t.dataset.cact === 'client-prog') { clientUi.pid = t.value; return renderClient(t.dataset.uid); }
+  if (t.dataset.cact === 'client-exprog') { clientUi.exProg = t.value; clientUi.ex = null; return refreshExerciseProgress(t.dataset.uid); }
   if (t.dataset.cact === 'share') {
     try { await Backend.setSharing(t.dataset.id, t.checked); await coachLoadLinks(); toast(t.checked ? 'Your trainer can now see your profile and bodyweight' : 'Profile and bodyweight are private again'); }
     catch (e) { t.checked = !t.checked; coachErr(e); }

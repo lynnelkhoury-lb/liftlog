@@ -534,6 +534,14 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
 .link-btn.tiny { font-size: 12px; padding: 0; min-height: 0; }
 .link-btn.danger-link { color: #ff8589; }
 .past-item { opacity: .85; }
+.ex-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; margin-bottom: 8px; }
+.ex-item { border-bottom: 1px solid var(--border); }
+.ex-item:last-child { border-bottom: 0; }
+.ex-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 0; background: none; border: 0; color: inherit; min-height: 56px; cursor: pointer; }
+.ex-row .spark { flex: 0 0 auto; }
+.ex-detail { padding: 2px 0 14px; }
+.ex-sessions { margin-top: 8px; max-height: 340px; overflow-y: auto; }
+.ex-item.open .ex-row .grow div:first-child { color: var(--accent); }
 @container (min-width: 560px) {
   .pl-actions { flex-direction: row; width: auto; align-items: center; }
   .pl-actions .chip { min-width: 96px; }
