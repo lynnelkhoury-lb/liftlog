@@ -217,17 +217,20 @@ function reportHTML(data) {
 // ---------- real PDF files (iPhone home-screen apps can't print, so the report is shared as a file)
 // brand: black band with the lime mark, then a light page (easy to print and read)
 const BRAND = { ink: '#0a0a0a', lime: '#d4f25a', limeInk: '#121500', grey: '#6b6f76', soft: '#a3a3a3' };
-function pdfMark(doc, x, y, s) {  // lime tile with a dark dumbbell
-  doc.rect(x, y, s, s, BRAND.lime);
-  const u = s / 30, c = y + s / 2;
-  doc.rect(x + 7 * u, c - 1.2 * u, 16 * u, 2.4 * u, BRAND.limeInk);                       // bar
-  [[5, 3, 12], [8, 3, 16], [19, 3, 16], [22, 3, 12]].forEach(([dx, w, h]) => doc.rect(x + dx * u, c - h * u / 2, w * u, h * u, BRAND.limeInk));  // plates
+function pdfMark(doc, x, y, s) {  // the Level up mark in lime, drawn in a 120-unit box at (x, y) of size s
+  const k = s / 120, f = n => +n.toFixed(4), ops = doc.ops;
+  const rot = (deg, cx, cy) => { const r = deg * Math.PI / 180, c = Math.cos(r), n = Math.sin(r); return `${f(c)} ${f(n)} ${f(-n)} ${f(c)} ${f(cx - cx * c + cy * n)} ${f(cy - cx * n - cy * c)} cm`; };
+  ops.push('q', `${f(k)} 0 0 ${f(-k)} ${f(x)} ${f(doc.H - y)} cm`, '1 0 0 1 60 60 cm', '0.84 0 0 0.84 0 0 cm', '1 0 0 1 -60 -65 cm',
+    '0.831 0.949 0.353 rg 0.831 0.949 0.353 RG 9 w 1 J 1 j', '33.5 68.5 m 60 42 l 86.5 68.5 l S');
+  [[24, 59, 10, 30, -45, 29, 74], [16.5, 69.5, 6, 18, -45, 19.5, 78.5], [86, 59, 10, 30, 45, 91, 74], [97.5, 69.5, 6, 18, 45, 100.5, 78.5]]
+    .forEach(([rx, ry, w, h, d, cx, cy]) => ops.push('q', rot(d, cx, cy), `${rx} ${ry} ${w} ${h} re f`, 'Q'));
+  ops.push('Q');
 }
 function pdfHeader(doc, kind, title) {
   const gen = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
   const band = 76, M = doc.M;
   doc.rect(0, 0, doc.W, band, BRAND.ink);
-  pdfMark(doc, M, 23, 30);
+  pdfMark(doc, M - 4, 19, 38);
   doc.text(M + 42, 37, 'Lift Log', { size: 15, bold: true, color: '#ffffff' });
   doc.text(M + 42, 50, kind.toUpperCase(), { size: 7, bold: true, color: BRAND.lime });
   const who = S.profile.name || '', r = doc.W - M;

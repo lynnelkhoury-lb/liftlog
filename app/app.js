@@ -12,7 +12,8 @@ const ICON_CHECK = icon('check', 16, 'ic-bold');
 const ICON_CHEV = icon('chevronRight', 16);
 const ICON_TRASH = icon('trash', 18);
 const ICON_MORE = icon('more', 20);
-const ICON_LOGO = icon('barbell', 28);
+// the Level up mark (a barbell bent into an up arrow), same as the app icon
+const ICON_LOGO = '<svg viewBox="0 0 120 120" width="28" height="28" aria-hidden="true"><g transform="translate(60 60) scale(.84) translate(-60 -65)" fill="currentColor"> <path d="M33.5 68.5 60 42l26.5 26.5" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/> <rect x="24" y="59" width="10" height="30" rx="4" transform="rotate(-45 29 74)"/> <rect x="16.5" y="69.5" width="6" height="18" rx="3" transform="rotate(-45 19.5 78.5)" /> <rect x="86" y="59" width="10" height="30" rx="4" transform="rotate(45 91 74)"/> <rect x="97.5" y="69.5" width="6" height="18" rx="3" transform="rotate(45 100.5 78.5)"/> </g></svg>';
 
 function toast(msg) {
   document.querySelectorAll('.toast').forEach(t => t.remove());
