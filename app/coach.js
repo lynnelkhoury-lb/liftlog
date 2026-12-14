@@ -139,7 +139,10 @@ async function coachFillAccount() {
       <button class="chip" data-cact="enter-code">I have an invite</button></div>
     <label class="list-item share-row" style="border-top:1px solid var(--border)">
       <div class="grow"><div style="font-weight:600">I’m a trainer</div><div class="muted small">Adds a Clients tab to follow the people you coach</div></div>
-      <input type="checkbox" class="switch-input" data-cact="trainer-mode" ${Coach.me && Coach.me.is_trainer ? 'checked' : ''}><span class="switch" aria-hidden="true"></span></label>`;
+      <input type="checkbox" class="switch-input" data-cact="trainer-mode" ${Coach.me && Coach.me.is_trainer ? 'checked' : ''}><span class="switch" aria-hidden="true"></span></label>
+    ${Coach.me && Coach.me.is_trainer ? `<div class="row" style="gap:8px;padding:4px 0 14px;flex-wrap:wrap">
+      <button class="chip on" data-cact="invite" data-as="trainer">${icon('plus', 16)}Invite a client</button>
+      <a class="chip" href="#/clients">Open my clients</a></div>` : ''}`;
 }
 
 // ---------- a client's numbers at a glance
@@ -318,6 +321,7 @@ document.addEventListener('change', async ev => {
       await Backend.updateMyProfile({ is_trainer: t.checked });
       Coach.me = { ...(Coach.me || {}), is_trainer: t.checked };
       document.body.classList.toggle('is-trainer', t.checked);
+      coachFillAccount();
       toast(t.checked ? 'Trainer mode on: see the Clients tab' : 'Trainer mode off');
     } catch (e) { t.checked = !t.checked; coachErr(e); }
   }
