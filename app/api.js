@@ -185,6 +185,13 @@ const Backend = (() => {
       const times = [...urows, ...prows, ...lrows].map(r => r.updated_at).sort();
       return { state, shared, updatedAt: times[times.length - 1] || null };
     },
+    // Trainer writes a program straight into a client's account (the database allows it only while the
+    // link is active, and only for programs the trainer wrote). Same row id the client's app uses.
+    async saveClientProgram(uid, prog) {
+      const id = await programUuid(prog.id, uid);
+      await sb('/rest/v1/programs?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: { id, owner_id: uid, data: prog, updated_at: new Date().toISOString() } });
+    },
     async deleteData() {
       const me = user().id;
       await sb(`/rest/v1/programs?owner_id=eq.${me}`, { method: 'DELETE' });
@@ -209,8 +216,8 @@ const Backend = (() => {
     return (h >>> 0).toString(36) + '.' + str.length;
   }
   const uuidMemo = {};
-  async function programUuid(pid) { // stable per user + program, so edits and re-saves always hit the same row
-    const k = user().id + ':' + pid;
+  async function programUuid(pid, uid) { // stable per user + program, so edits and re-saves always hit the same row
+    const k = (uid || user().id) + ':' + pid;
     if (!uuidMemo[k]) {
       const b = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('liftlog-program:' + k)));
       b[6] = (b[6] & 0x0f) | 0x50; b[8] = (b[8] & 0x3f) | 0x80;
@@ -283,7 +290,7 @@ const Backend = (() => {
   };
   // trainer features need the cloud (two people, two accounts)
   const needsCloud = async () => { throw new ApiError('Trainer features need cloud sync (not available in demo mode).'); };
-  for (const k of ['updateMyProfile', 'coachLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient']) demo[k] = needsCloud;
+  for (const k of ['updateMyProfile', 'coachLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient', 'saveClientProgram']) demo[k] = needsCloud;
   demo.myProfile = async () => ({ id: user().id, display_name: user().name || '', is_trainer: false });
 
   return { remote, user, ApiError, ...(remote ? supa : demo) };

@@ -1,5 +1,8 @@
 // =====================================================================================
-// Trainers & clients (phase 1: a trainer follows a client's progress, read-only)
+// Trainers & clients
+//   Phase 1: a trainer follows a client's progress (read-only).
+//   Phase 2: a trainer assigns programs to a client (build, import a file, or copy one of theirs) and
+//   edits the ones they assigned. The client can still change them, and keeps them if they unlink.
 //   Client side (Account): invite my trainer, see who coaches me, share profile on/off, remove.
 //   Trainer side: "I'm a trainer" switch, Clients tab (#/clients), one client (#/client/<id>).
 //   Invite links (#/invite/<code>) work from either side; whoever accepts fills the empty side.
@@ -258,6 +261,12 @@ async function renderClient(uid) {
         ${!pr.goal && !pr.experience && !pr.injuries && !bw ? '<div class="muted small" style="padding:14px 0">Nothing filled in yet.</div>' : ''}</div>`
         : `<div class="muted tiny" style="margin:12px 2px 0">${icon('info', 14)} Their personal profile and bodyweight are private (they can choose to share them).</div>`}
       </div><div class="cl-main">
+      <div class="section"><span class="eyebrow">Programs</span><button class="link-btn small" data-cact="assign" data-uid="${esc(uid)}">${icon('plus', 14)} Assign a program</button></div>
+      <div class="card flush">${progs.length ? progs.map(x => { const mine = x.from && x.from.id === Backend.user().id;
+        return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(x.name)}</div>
+          <div class="muted small">${x.kind === 'single' ? 'One-off workout' : `${esc(styleOf(x).short)} · ${programWeeksDone(x)}/${x.weeks || 5} weeks done`} · ${mine ? 'assigned by you' : x.from ? 'from ' + esc(x.from.name || 'a trainer') : 'their own'}</div></div>
+          ${mine ? `<button class="chip" data-cact="client-edit" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('pencil', 14)}Edit</button>` : ''}</div>`; }).join('')
+        : `<div class="muted small" style="padding:14px 0">${esc(firstName(l.otherName) || 'They')} has no programs yet. Assign one and it appears on their phone.</div>`}</div>
       <div class="section"><span class="eyebrow">Program progress</span>${p ? `<button class="link-btn small" data-cact="client-pdf" data-uid="${esc(uid)}">${icon('share', 14)} Summary PDF</button>` : ''}</div>
       ${progs.length > 1 ? `<div class="chips-scroll" style="margin-bottom:10px">${progs.map(x => `<button class="chip ${x.id === clientUi.pid ? 'on' : ''}" data-cact="client-prog" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>` : ''}
       <div class="card">${p ? `<div style="font-weight:700;margin-bottom:2px">${esc(p.name)}</div><div class="muted small" style="margin-bottom:10px">${esc(styleOf(p).short)} · top set each week (weight × reps)</div>${matrix}` : '<div class="muted small">No programs yet.</div>'}</div>
@@ -288,6 +297,89 @@ function clientPdf(uid, summary) {
   } catch (e) { console.error(e); toast('Could not make the PDF'); }
 }
 
+// ---------- Phase 2: assigning programs
+let coachTarget = null;  // set while a trainer picks a file to import for a client
+const clientTarget = uid => { const l = (Coach.links || []).find(x => x.other === uid && x.role === 'trainer'); return { uid, name: (l && l.otherName) || '', back: '#/client/' + encodeURIComponent(uid) }; };
+function coachImportTarget() {
+  if (!coachTarget || Date.now() - coachTarget.at > 10 * 60000 || !location.hash.startsWith('#/client/')) return null;
+  return coachTarget;
+}
+const myCoachName = () => (Coach.me && Coach.me.display_name) || S.profile.name || 'Your trainer';
+function editableCopy(p) {
+  const c = JSON.parse(JSON.stringify(p));
+  c.rules = c.rules || '';
+  c.variants.forEach(v => v.days.forEach(d => { d.kind = d.kind || 'sets'; d.exercises.forEach(e => { ['sets', 'reps', 'rest', 'tempo', 'notes'].forEach(f => { if (e[f] == null) e[f] = ''; }); }); }));
+  return c;
+}
+function assignProgram(uid) {
+  const t = clientTarget(uid), mine = S.programs.filter(p => p.kind !== 'single');
+  const close = sheet(`<h2 style="margin-bottom:4px">Assign a program</h2>
+    <div class="muted small" style="margin-bottom:14px">It appears in ${esc(firstName(t.name) || 'their')}’s Programs. You can edit it later; they can too.</div>
+    <div class="stack">
+      <button class="btn" data-as="build">${icon('plus', 18)} Build a new program</button>
+      <button class="btn secondary" data-as="import">${icon('fileText', 18)} Import a PDF or Excel sheet</button>
+      ${mine.length ? `<div class="eyebrow" style="margin:10px 0 2px">Or copy one of your programs</div>
+        ${mine.map(p => `<button class="btn secondary" style="justify-content:flex-start;text-align:left" data-as="copy" data-pid="${esc(p.id)}">${esc(p.name)}<span class="muted small" style="margin-left:auto">${esc(styleOf(p).short)}</span></button>`).join('')}` : ''}
+    </div>`);
+  document.querySelectorAll('.sheet [data-as]').forEach(b => b.addEventListener('click', () => {
+    close();
+    const a = b.dataset.as;
+    if (a === 'import') { coachTarget = { ...t, at: Date.now() }; $('#fileInput').click(); return; }
+    let p;
+    if (a === 'build') p = { id: '', name: '', weeks: 5, rules: '', variants: [{ fromWeek: 1, label: '', days: [blankDay(1)] }] };
+    else {
+      p = editableCopy(prog(b.dataset.pid));
+      ['id', 'order', 'addedAt', 'sessions', 'from', 'trainerAt', 'assignedAt'].forEach(k => delete p[k]);
+      p.source = 'From ' + myCoachName();
+    }
+    draft = { key: 'client-new', isNew: true, single: false, vi: 0, p, target: t,
+      notice: a === 'copy' ? 'A copy of your program. Adjust it for them, then tap Send.' : '' };
+    location.hash = '#/build/client-new';
+  }));
+}
+function editClientProgram(uid, pid) {
+  const c = Coach.clients[uid]; if (!c) return;
+  const p = c.state.programs.find(x => x.id === pid); if (!p) return;
+  draft = { key: 'client-edit', isNew: false, single: p.kind === 'single', vi: 0, p: editableCopy(p), target: clientTarget(uid) };
+  location.hash = '#/build/client-edit';
+}
+async function coachSaveDraft(d) {
+  const { p, target: t, isNew } = d, now = new Date().toISOString();
+  const btn = document.querySelector('[data-bact="save"]'); if (btn) btn.disabled = true;
+  const c = Coach.clients[t.uid];
+  if (isNew) {
+    p.id = 'u' + rid();
+    p.order = Math.max(0, ...((c && c.state.programs) || []).map(x => x.order || 0)) + 1;
+    p.source = p.source && !/^Created in app$/.test(p.source) ? p.source : 'From ' + myCoachName();
+    p.custom = true; p.addedAt = today(); p.assignedAt = now;
+  }
+  p.from = { id: Backend.user().id, name: myCoachName() };
+  p.trainerAt = now;  // the client's app shows "new" / "updated" from this
+  try { await Backend.saveClientProgram(t.uid, p); }
+  catch (e) { if (isNew) p.id = ''; if (btn) btn.disabled = false; return coachErr(e); }
+  draft = null; delete Coach.clients[t.uid]; clientUi.pid = p.id;
+  toast(isNew ? `Sent to ${firstName(t.name) || 'your client'}` : 'Changes saved. They see them next time they open the app');
+  location.hash = t.back;
+}
+
+// ---------- client side: programs from a trainer
+const SEEN_KEY = 'liftlog:trainer-seen';
+const seenMap = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'); } catch (e) { return {}; } };
+function markSeen(pid, at) { const m = seenMap(); m[pid] = at; localStorage.setItem(SEEN_KEY, JSON.stringify(m)); }
+function trainerNews() {
+  const m = seenMap();
+  return S.programs.filter(p => p.from && p.trainerAt && p.from.id !== Backend.user().id && (!m[p.id] || m[p.id] < p.trainerAt));
+}
+function trainerNewsBanner() {
+  return trainerNews().map(p => { const fresh = !seenMap()[p.id];  // never seen on this phone: new, even if edited since
+    return `<div class="card trainer-news"><div class="row" style="gap:12px"><div class="icon-tile pr-tile">${icon('clipboard', 20)}</div>
+      <div class="grow"><div style="font-weight:700">${fresh ? 'New program' : 'Program updated'}: ${esc(p.name)}</div>
+        <div class="muted small">${fresh ? 'From' : 'Changed by'} ${esc(p.from.name || 'your trainer')}</div></div></div>
+      <div class="row" style="gap:8px;margin-top:12px">
+        ${currentProgram() && currentProgram().id === p.id ? '' : `<button class="chip on" data-cact="news-start" data-pid="${esc(p.id)}">Make it my current program</button>`}
+        <button class="chip" data-cact="news-ok" data-pid="${esc(p.id)}">${currentProgram() && currentProgram().id === p.id ? 'Got it' : 'Later'}</button></div></div>`; }).join('');
+}
+
 // ---------- actions (own attribute so they never clash with app.js's data-act)
 document.addEventListener('click', async ev => {
   const t = ev.target.closest('[data-cact]');
@@ -309,6 +401,14 @@ document.addEventListener('click', async ev => {
   else if (a === 'client-refresh') { delete Coach.clients[t.dataset.uid]; renderClient(t.dataset.uid); }
   else if (a === 'client-pdf') clientPdf(t.dataset.uid, true);
   else if (a === 'client-report') clientPdf(t.dataset.uid, false);
+  else if (a === 'assign') assignProgram(t.dataset.uid);
+  else if (a === 'client-edit') editClientProgram(t.dataset.uid, t.dataset.pid);
+  else if (a === 'news-start' || a === 'news-ok') {
+    const p = prog(t.dataset.pid); if (!p) return;
+    markSeen(p.id, p.trainerAt);
+    if (a === 'news-start') { S.settings.currentProgram = p.id; save(); toast(`${p.name} is now your current program`); }
+    route();
+  }
 });
 document.addEventListener('change', async ev => {
   const t = ev.target.closest('input[data-cact]');

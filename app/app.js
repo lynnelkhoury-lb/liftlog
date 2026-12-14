@@ -54,7 +54,14 @@ async function loadUserData() {
   let remote = null, offline = false;
   try { remote = await Backend.loadData(); } catch (e) { offline = true; }
   if (cached && cached.dirty && (!remote || !remote.updatedAt || cached.state.updatedAt > remote.updatedAt)) {
-    S = normalize(cached.state); setSync('pending'); pushSoon(0);
+    S = normalize(cached.state);
+    // unsynced changes on this phone win, except programs a trainer sent or changed meanwhile
+    for (const rp of (remote && remote.data && remote.data.programs) || []) {
+      if (!rp.from || !rp.trainerAt) continue;
+      const i = S.programs.findIndex(x => x.id === rp.id);
+      if (i < 0) S.programs.push(rp); else if ((S.programs[i].trainerAt || '') < rp.trainerAt) S.programs[i] = rp;
+    }
+    setSync('pending'); pushSoon(0);
   } else if (remote) {
     S = normalize(remote.data); S.updatedAt = remote.updatedAt; writeCache(false); setSync('synced');
   } else if (cached) {
@@ -63,7 +70,17 @@ async function loadUserData() {
     S = blank(); setSync(offline ? 'offline' : 'synced');
   }
   if (!S.profile.name && Backend.user().name) S.profile.name = Backend.user().name;
+  sync.loadedAt = Date.now();
 }
+// Coming back to the app after a while: pick up what a trainer sent (not mid-workout or mid-edit)
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !Backend.remote || !Backend.user() || Date.now() - (sync.loadedAt || 0) < 120000) return;
+  if (/^#\/(day|build|client|clients|invite)\b/.test(location.hash) || document.querySelector('.sheet-bg')) return;
+  const c = readCache(); if (c && c.dirty) return;
+  const before = JSON.stringify(S.programs);
+  await loadUserData();
+  if (JSON.stringify(S.programs) !== before) route();
+});
 function save() {
   if (typeof VIEWING !== 'undefined' && VIEWING) return;  // showing a client's training (read-only)
   S.updatedAt = new Date().toISOString();
@@ -748,6 +765,7 @@ function renderHome() {
   const first = (S.profile.name || '').split(' ')[0];
   view.innerHTML = `
     <div class="large-title">${first ? `Hi, ${esc(first)}` : 'Your training'}</div>
+    ${trainerNewsBanner()}
     <div class="hero">
       <button class="picker" data-act="open-programs" aria-label="Change program">
         <span class="grow"><span class="eyebrow">Program</span><b>${esc(p.name)}</b></span>
@@ -1421,7 +1439,7 @@ document.addEventListener('click', ev => {
     case 'del-program': deleteProgram(t.dataset.id); break;
     case 'style-info': openStyleInfo(t.dataset.id); break;
     case 'export': exportBackup(); break;
-    case 'import': $('#fileInput').click(); break;
+    case 'import': coachTarget = null; $('#fileInput').click(); break;
     case 'change-pass': changePassword(); break;
     case 'signout': signOut(); break;
     case 'wipe':
@@ -1439,7 +1457,7 @@ function openProgramPicker() {
       return `<button class="pick-item ${on ? 'on' : ''}" data-pick="${esc(x.id)}">
         <div class="ring sm">${ring(wd / total, 36, 4)}</div>
         <div class="grow"><div style="font-weight:650">${esc(x.name)}</div>
-          <div class="muted small">${esc(styleOf(x).short)} · ${wd === total ? 'Completed' : `${wd} of ${total} weeks done`}${x.variants.length > 1 ? ' · adjusted plan' : ''}</div></div>
+          <div class="muted small">${esc(styleOf(x).short)} · ${wd === total ? 'Completed' : `${wd} of ${total} weeks done`}${x.variants.length > 1 ? ' · adjusted plan' : ''}${x.from ? ' · from ' + esc(firstName(x.from.name) || 'trainer') : ''}</div></div>
         ${on ? `<span class="pick-check">${ICON_CHECK}</span>` : ''}
       </button>`;
     }).join('')}</div>
@@ -1469,6 +1487,7 @@ $('#fileInput').addEventListener('change', async ev => {
   if (!f) return;
   if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') return importPdf(f);
   if (/\.(xlsx|xlsm|xls|csv)$/i.test(f.name) || /spreadsheet|ms-excel|csv/.test(f.type)) return importSheet(f);
+  if (coachImportTarget()) { coachTarget = null; return alert('For a client, import a PDF or Excel program file.'); }
   try { importData(JSON.parse(await f.text())); } catch (e) { alert('Could not import: ' + e.message); }
 });
 

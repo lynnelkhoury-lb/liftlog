@@ -308,9 +308,11 @@ function openImportedDraft(prog, fileName, kind) {
   }
   prog.variants[0].days.forEach(d => d.exercises.forEach(e => ['sets', 'reps', 'rest', 'tempo', 'notes'].forEach(f => { if (e[f] == null) e[f] = ''; })));
   prog.source = (kind === 'PDF' ? 'Imported PDF: ' : 'Imported spreadsheet: ') + fileName;
-  draft = { key: 'new', isNew: true, single: false, vi: 0, p: prog,
-    notice: exCount ? `Read ${days.length} workout${days.length === 1 ? '' : 's'} and ${exCount} exercises from ${fileName}. Check names, sets and reps against the ${kind}, then tap Create program.` : '' };
-  if (location.hash === '#/build/new') route(); else location.hash = '#/build/new';
+  const target = coachImportTarget();  // a trainer importing this for a client
+  const key = target ? 'client-new' : 'new';
+  draft = { key, isNew: true, single: false, vi: 0, p: prog, target,
+    notice: exCount ? `Read ${days.length} workout${days.length === 1 ? '' : 's'} and ${exCount} exercises from ${fileName}. Check names, sets and reps against the ${kind}, then tap ${target ? 'Send' : 'Create program'}.` : '' };
+  if (location.hash === '#/build/' + key) route(); else location.hash = '#/build/' + key;
 }
 
 if (typeof module !== 'undefined') module.exports = { groupLines, programFromPdfLines, extractPdfLines };

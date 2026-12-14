@@ -105,7 +105,8 @@ function renderBuilder(key) {
   setTab(draft.single ? 'home' : 'home');
   const { p, single } = draft;
   const v = p.variants[draft.vi] || p.variants[0];
-  setTitle(draft.isNew ? (single ? 'New workout' : 'New program') : (single ? 'Edit workout' : 'Edit program'), '#/');
+  const tgt = draft.target;  // set when a trainer builds a program for a client (coach.js)
+  setTitle(tgt ? `For ${tgt.name || 'client'}` : draft.isNew ? (single ? 'New workout' : 'New program') : (single ? 'Edit workout' : 'Edit program'), tgt ? tgt.back : '#/');
   const styleSel = `<label class="field"><span>Training type</span><select data-bp="style">
       <option value="">Auto-detect from exercises</option>${Object.entries(TrainStyle.STYLES).map(([id, s]) => `<option value="${id}" ${p.style === id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>`;
   const dayCard = (d, di) => `<div class="card build-day" data-di="${di}">
@@ -137,6 +138,7 @@ function renderBuilder(key) {
   view.innerHTML = `
     <div class="day-head"><div class="eyebrow">${single ? 'One-off workout' : 'Program builder'}</div>
       <div class="large-title" style="margin-top:2px">${esc(p.name || (single ? 'New workout' : 'New program'))}</div>
+      ${tgt ? `<div class="notice ok" style="margin:10px 0 4px">${draft.isNew ? 'Building for' : 'Editing for'} <b>${esc(tgt.name || 'your client')}</b>. ${draft.isNew ? 'When you send it, it appears in their Programs.' : 'They see the changes next time they open the app. Their logged workouts are kept.'}</div>` : ''}
       ${draft.notice ? `<div class="notice info" style="margin:10px 0 4px">${esc(draft.notice)}</div>` : ''}
       <div class="muted small">${single ? 'Save it once, then log it whenever you do it. Repeats are tracked like program weeks.' : 'Design the weeks, workouts and exercises. You can edit it any time; logged data is kept.'}</div></div>
     <div class="card">
@@ -151,7 +153,7 @@ function renderBuilder(key) {
     ${single ? '<div class="section"><span class="eyebrow">Exercises</span></div>' : ''}
     ${v.days.map(dayCard).join('')}
     ${single ? '' : '<button class="btn secondary" data-bact="day-add">+ Add workout day</button>'}
-    <div class="day-footer"><button class="btn" data-bact="save">${draft.isNew ? (single ? 'Save & start workout' : 'Create program') : 'Save changes'}</button></div>`;
+    <div class="day-footer"><button class="btn" data-bact="save">${tgt ? (draft.isNew ? `Send to ${esc(firstName(tgt.name) || 'client')}` : `Save changes for ${esc(firstName(tgt.name) || 'client')}`) : draft.isNew ? (single ? 'Save & start workout' : 'Create program') : 'Save changes'}</button></div>`;
 }
 function rerenderBuilder(focusSel) {
   const y = window.scrollY; renderBuilder(draft.key); window.scrollTo(0, y);
@@ -211,6 +213,7 @@ function saveDraft() {
   if (!single) p.weeks = Math.max(1, Math.min(52, parseInt(p.weeks) || 5));
   p.rules = (p.rules || '').trim();
   if (!p.style) delete p.style;
+  if (draft.target) return coachSaveDraft(draft);
   if (isNew) {
     p.id = (single ? 's' : 'u') + rid();
     p.order = single ? 0 : Math.max(0, ...programs().map(x => x.order || 0)) + 1;
