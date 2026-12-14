@@ -708,3 +708,10 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .wk-skips { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; padding-left: 2px; font-size: 13px; color: var(--muted); }
 .wk-skips b { color: var(--warn); font-weight: 600; }
 .rp-skip { color: #a65400; font-weight: 600; font-size: 11px; }
+/* ---------- set timer (timed sets) ---------- */
+.ex-timers { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.chip.work { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.chip.work svg { fill: currentColor; stroke: none; }
+.timer.work .timer-label { color: var(--accent); }
+.timer.work .timer-fill { background: var(--accent); }
+.timer.work.done .timer-time { color: var(--accent); }

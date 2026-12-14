@@ -292,6 +292,10 @@ function fmtEntry(e) {
   if (e.note) parts.push(e.note);
   return parts.join(' — ');
 }
+// Timed sets: "45s", "1 min", "0:30", "30''" -> seconds (0 if the plan isn't a time)
+const timedSecs = txt => /\d\s*(s|sec|secs|seconds|min|mins|minutes)\b|\d\s*:\s*\d\d|\d\s*['"’”]/i.test(String(txt || '')) ? parseRest(txt) : 0;
+const isHoldName = name => /hang|plank|hold|wall sit|l-sit|hollow|dead bug hold|isometric/i.test(name) && !/tap|drag|jack|walk|raise|pull|row/i.test(name);
+const fmtSecs = n => n < 60 ? `${n}s` : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 function parseRest(r) {                              // "90s", "2 min", "1:30", "1'30\"", "1 min 30s" -> seconds
   r = String(r || '').toLowerCase().replace(/[’‘`´]/g, "'").replace(/[”“]|''/g, '"');
   let m = r.match(/(\d+)\s*:\s*(\d{1,2})/); if (m) return +m[1] * 60 + +m[2];
@@ -448,7 +452,7 @@ function recommend(p, week, day, ex) {
     const loaded = /weighted|cable|dumbbell|barbell|kettlebell|machine|medicine ball|band/i.test(ex.name);
     const timed = !loaded && (/hang|plank|hold|wall sit/i.test(ex.name) && !/tap|drag|jack|walk|raise|pull/i.test(ex.name) || /\d\s*(s|sec|secs|seconds|min)\b|\d:\d\d/i.test(ex.reps || ''));
     const bw = !loaded && (sty === 'calisthenics' && !/leg press|machine|smith/i.test(ex.name)) || !loaded && /pistol|air squat|muscle ?ups?|handstand|l-?sit|lever|nordic|plank|crunch|v-?ups?|sit-?ups?|knee raise|leg raise|heel touch|hollow|push-?ups?|pull-?ups?|chin-?ups?|dips?\b|burpee|mountain climber|bird dog|dead ?bug|flutter|scissor|russian twist|bicycle/i.test(ex.name);
-    if (timed) return { status: 'new', title: 'First time', text: 'Log how long you hold each set in the reps box (e.g. 45s) and leave weight empty. Next time I’ll give you a time to beat.' };
+    if (timed) return { status: 'new', title: 'First time', text: 'Tap the lime play button to time each set: the time is logged for you, then your rest starts. Leave weight empty. Next time I’ll give you a time to beat.' };
     if (bw) return { status: 'new', title: 'First time', text: 'Bodyweight: log the reps you get each set in the reps box and leave weight empty. Next time I’ll tell you how to progress.' };
     const rir = heavyStyle || condStyle ? '2' : '1–2';
     return { status: 'new', title: 'First time', text: `Pick a weight that leaves ${rir} reps in the tank on the last set${heavyStyle ? ' and moves fast' : ''}, then log it. Next time I’ll tell you when to go up.` };
@@ -973,7 +977,13 @@ function exCard(p, week, day, ex) {
   return `<div class="card ex" data-key="${esc(k)}" data-name="${esc(ex.name)}" data-sets="${n}">
     <div class="ex-head">
       <h3>${esc(ex.name)}${ex.extra ? '<span class="extra-tag">added</span>' : ''} <span class="badge" ${pr ? '' : 'hidden'}>PR</span></h3>
-      ${rest ? `<button class="chip accent" data-act="timer" data-sec="${rest}" aria-label="Start ${esc(ex.rest)} rest timer">${icon('timer', 16)}${esc(ex.rest)}</button>` : ''}
+      <span class="ex-timers">${(() => {
+        const secs = (perSetReps || [ex.reps || '']).map(timedSecs);
+        if (secs.some(Boolean)) return `<button class="chip work" data-act="set-timer" data-secs="${secs.join(',')}" data-rest="${rest}" aria-label="Start the set timer">${icon('play', 14)}${esc(fmtSecs(secs.find(Boolean)))}</button>`;
+        if (!ex.extra && isHoldName(ex.name)) return `<button class="chip work" data-act="set-timer" data-secs="0" data-rest="${rest}" aria-label="Start a stopwatch for this set">${icon('play', 14)}Time it</button>`;
+        return '';
+      })()}
+      ${rest ? `<button class="chip accent" data-act="timer" data-sec="${rest}" aria-label="Start ${esc(ex.rest)} rest timer">${icon('timer', 16)}${esc(ex.rest)}</button>` : ''}</span>
     </div>
     ${ex.extra ? '' : `<div class="rx">
       ${ex.sets ? `<span><b>${esc(ex.sets)}</b> ${+ex.sets === 1 ? 'set' : 'sets'}</span>` : ''}${ex.reps ? `<span><b>${esc(ex.reps)}</b>${/^\d+(\s*-\s*\d+)?$/.test(String(ex.reps).trim()) ? ' reps' : ''}</span>` : ''}
@@ -1509,8 +1519,16 @@ document.addEventListener('click', async ev => {
     case 'program-menu': programMenu(t.dataset.id); break;
     case 'trainer-export': openExport({ pid: t.dataset.pid, week: t.dataset.week ? +t.dataset.week : null, did: t.dataset.did || null }); break;
     case 'timer': unlockAudio(); startTimer(+t.dataset.sec); break;
-    case 'timer-add': if (timer.beeped) startTimer(15); else { timer.end += 15000; timer.total += 15; timer.counted = -1; tick(); } break;
-    case 'timer-stop': stopTimer(); break;
+    case 'timer-add': if (timer.mode === 'watch') break; if (timer.beeped && timer.mode === 'rest') startTimer(15); else { timer.end += 15000; timer.total += 15; timer.counted = -1; tick(); } break;
+    case 'timer-stop': timer.mode === 'rest' ? stopTimer() : finishSetTimer(true); break;
+    case 'set-timer': {
+      unlockAudio();
+      const ins = [...card.querySelectorAll('input[data-f="r"]')], i = Math.max(0, ins.findIndex(x => !x.value.trim()));
+      const idx = ins.length && ins.every(x => x.value.trim()) ? ins.length - 1 : i;
+      const list = t.dataset.secs.split(',').map(Number), secs = list[idx] || list.find(Boolean) || 0;
+      startSetTimer({ key: card.dataset.key, name: card.dataset.name, sets: +card.dataset.sets, i: idx, secs, rest: +t.dataset.rest || 0 });
+      break;
+    }
     case 'timer-sound': localStorage.setItem(SOUND_KEY, timerSoundOn() ? 'off' : 'on'); renderSoundBtn(); if (timerSoundOn()) { unlockAudio(); countTick(); } break;
     case 'use-rec': {
       const [pid, week, did, eid] = card.dataset.key.split('|');
@@ -1629,7 +1647,7 @@ $('#fileInput').addEventListener('change', async ev => {
 // unlocked by a tap (starting the timer does that), and the screen is kept awake while resting
 // because iOS pauses web apps when the phone locks.
 // =====================================================================================
-const timer = { end: 0, total: 0, iv: null, hide: null, beeped: false, counted: -1 };
+const timer = { end: 0, total: 0, iv: null, hide: null, beeped: false, counted: -1, mode: 'rest', ctx: null, start: 0 };
 let audioCtx = null, wakeLock = null;
 const SOUND_KEY = 'liftlog:timer-sound';
 const timerSoundOn = () => localStorage.getItem(SOUND_KEY) !== 'off';
@@ -1724,7 +1742,12 @@ function renderSoundBtn() {
   b.setAttribute('aria-pressed', on ? 'false' : 'true');
   b.classList.toggle('muted', !on);
 }
+function setTimerLook(label, stop) {
+  $('#timerLabel').textContent = label; $('#timerStop').textContent = stop;
+  $('#timer').classList.toggle('work', timer.mode !== 'rest');
+}
 function startTimer(sec) {
+  timer.mode = 'rest'; timer.ctx = null; setTimerLook('Rest', 'Done');
   timer.total = sec; timer.end = Date.now() + sec * 1000; timer.beeped = false; timer.counted = -1;
   $('#timer').hidden = false; $('#timer').classList.remove('done'); document.body.classList.add('timer-on');
   renderSoundBtn(); keepAwake(true);
@@ -1733,12 +1756,51 @@ function startTimer(sec) {
 function stopTimer() {
   clearInterval(timer.iv); clearTimeout(timer.hide); timer.beeped = false; $('#timer').hidden = true; document.body.classList.remove('timer-on'); keepAwake(false);
 }
+// ---------- set timer: counts a timed set down (or up, for "hold as long as you can"), logs it, then rests
+function startSetTimer(ctx) {
+  timer.mode = ctx.secs ? 'work' : 'watch'; timer.ctx = ctx; timer.start = Date.now();
+  timer.total = ctx.secs || 1; timer.end = Date.now() + (ctx.secs || 0) * 1000; timer.beeped = false; timer.counted = -1;
+  setTimerLook(`Set ${ctx.i + 1}`, 'Stop');
+  $('#timer').hidden = false; $('#timer').classList.remove('done'); document.body.classList.add('timer-on');
+  renderSoundBtn(); keepAwake(true);
+  clearInterval(timer.iv); clearTimeout(timer.hide); timer.iv = setInterval(tick, 200); tick();
+}
+function logSetTime(ctx, secs) {
+  const val = fmtSecs(secs);
+  const card = [...document.querySelectorAll('.ex')].find(c => c.dataset.key === ctx.key);
+  const input = card && card.querySelector(`input[data-f="r"][data-i="${ctx.i}"]`);
+  if (input) { input.value = val; input.dispatchEvent(new Event('input', { bubbles: true })); return; }
+  let e = S.logs[ctx.key];
+  if (!e) e = S.logs[ctx.key] = { name: ctx.name, sets: Array.from({ length: ctx.sets }, () => ({ w: '', r: '' })), unit: S.profile.unit || 'kg', each: false, note: '', date: today() };
+  while (e.sets.length <= ctx.i) e.sets.push({ w: '', r: '' });
+  e.sets[ctx.i].r = val; save();
+}
+function finishSetTimer(early) {
+  const ctx = timer.ctx; if (!ctx) return stopTimer();
+  const secs = timer.mode === 'watch' || early ? Math.round((Date.now() - timer.start) / 1000) : ctx.secs;
+  clearInterval(timer.iv);
+  if (secs >= 1) { logSetTime(ctx, secs); toast(`Set ${ctx.i + 1} logged: ${fmtSecs(secs)}`); }
+  if (ctx.rest) startTimer(ctx.rest); else stopTimer();
+}
 function tick() {
+  if (timer.mode === 'watch') {  // stopwatch: counts up until Stop
+    const up = Math.floor((Date.now() - timer.start) / 1000);
+    $('#timerTime').textContent = `${Math.floor(up / 60)}:${String(up % 60).padStart(2, '0')}`;
+    $('#timerFill').style.width = `${(up % 60) / 60 * 100}%`;
+    return;
+  }
   if (timer.beeped) return;  // finished: keep showing "Go!"
   const msLeft = timer.end - Date.now(), left = Math.max(0, Math.ceil(msLeft / 1000));
   $('#timerTime').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   $('#timerFill').style.width = `${100 - (left / timer.total) * 100}%`;
   if (left > 0 && left <= 3 && timer.counted !== left) { timer.counted = left; countTick(); }
+  if (left === 0 && !timer.beeped && timer.mode === 'work') {  // set finished: ring, log the full time, start resting
+    timer.beeped = true; clearInterval(timer.iv);
+    if (msLeft > -15000) ringAlarm();
+    $('#timer').classList.add('done'); $('#timerTime').textContent = 'Done';
+    const ctx = timer.ctx; timer.hide = setTimeout(() => { if (timer.ctx === ctx) finishSetTimer(false); }, 1200);
+    return;
+  }
   if (left === 0 && !timer.beeped) {
     timer.beeped = true; clearInterval(timer.iv); $('#timer').classList.add('done'); $('#timerTime').textContent = 'Go!';
     if (msLeft > -15000) ringAlarm();  // don't ring late if the app was in the background for a while
