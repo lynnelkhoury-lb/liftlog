@@ -542,6 +542,7 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
 .ex-detail { padding: 2px 0 14px; }
 .ex-sessions { margin-top: 8px; max-height: 340px; overflow-y: auto; }
 .ex-item.open .ex-row .grow div:first-child { color: var(--accent); }
+body.is-trainer .tabbar a[data-tab="clients"] { order: -1; }  /* trainers: Clients is the first tab */
 @container (min-width: 560px) {
   .pl-actions { flex-direction: row; width: auto; align-items: center; }
   .pl-actions .chip { min-width: 96px; }

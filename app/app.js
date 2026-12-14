@@ -756,7 +756,8 @@ async function afterLogin() {
   await coachApplyCurrent();
   const inv = localStorage.getItem(INVITE_KEY);
   if (inv && !location.hash.startsWith('#/invite/')) location.hash = '#/invite/' + inv;
-  if (!location.hash || location.hash === '#') location.hash = '#/';
+  const home = !location.hash || location.hash === '#' || location.hash === '#/';
+  if (home) location.hash = Coach.me && Coach.me.is_trainer ? '#/clients' : '#/';  // trainers open on their clients
   route();
 }
 async function signOut() {
