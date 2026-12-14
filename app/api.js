@@ -196,6 +196,10 @@ const Backend = (() => {
       await sb('/rest/v1/programs?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: { id, owner_id: uid, data: prog, updated_at: new Date().toISOString() } });
     },
+    async getClientProgram(uid, pid) {  // the client's current copy of one program (null if they deleted it)
+      const r = await sb(`/rest/v1/programs?select=data&id=eq.${await programUuid(pid, uid)}`);
+      return r[0] ? r[0].data : null;
+    },
     async setClientCurrent(uid, program) {
       await sb('/rest/v1/rpc/set_client_current_program', { method: 'POST', body: { athlete: uid, program } });
     },
@@ -297,7 +301,7 @@ const Backend = (() => {
   };
   // trainer features need the cloud (two people, two accounts)
   const needsCloud = async () => { throw new ApiError('Trainer features need cloud sync (not available in demo mode).'); };
-  for (const k of ['updateMyProfile', 'coachLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient', 'saveClientProgram', 'setClientCurrent']) demo[k] = needsCloud;
+  for (const k of ['updateMyProfile', 'coachLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient', 'saveClientProgram', 'setClientCurrent', 'getClientProgram']) demo[k] = needsCloud;
   demo.myProfile = async () => ({ id: user().id, display_name: user().name || '', is_trainer: false });
 
   return { remote, user, ApiError, ...(remote ? supa : demo) };

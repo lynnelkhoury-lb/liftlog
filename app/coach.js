@@ -179,6 +179,7 @@ async function loadClientCached(uid, force) {
   const st = r.state.settings || {};
   if (l && timeOf(l.current_set_at) > timeOf(st.currentSetAt) && r.state.programs.some(p => p.id === l.current_program))
     r.state.settings = { ...st, currentProgram: l.current_program, currentSetAt: l.current_set_at };
+  r.state.programs = r.state.programs.filter(p => !p.removedByTrainer);
   return (Coach.clients[uid] = { ...r, at: Date.now() });
 }
 // Client side: apply a trainer's choice if it's newer than mine
@@ -210,6 +211,7 @@ async function renderClients() {
   data.sort((a, b) => ((b.d && clientGlance(b.d.state).last) || '').localeCompare((a.d && clientGlance(a.d.state).last) || ''));
   view.innerHTML = `
     <div class="row" style="margin:4px 0 14px;gap:10px"><div class="large-title grow" style="margin:0">Clients</div>
+      <button class="chip" data-cact="clients-refresh" aria-label="Refresh clients">${icon('repeat', 16)}Refresh</button>
       <button class="chip on" data-cact="invite" data-as="trainer">${icon('plus', 16)}Invite</button></div>
     ${data.length ? '<div class="clients-grid">' + data.map(({ l, d }) => {
       if (!d) return `<div class="card list-item"><div class="grow"><b>${esc(l.otherName || 'Client')}</b><div class="muted small">Could not load (offline?)</div></div></div>`;
@@ -217,7 +219,8 @@ async function renderClients() {
       return `<a class="card client-card" href="#/client/${encodeURIComponent(l.other)}">
         <div class="row" style="gap:12px"><div class="avatar" style="width:44px;height:44px;font-size:16px">${esc(initialsOf(l.otherName))}</div>
           <div class="grow"><div style="font-weight:700;font-size:17px">${esc(l.otherName || 'Client')}</div>
-            <div class="muted small">${g.cur ? esc(g.cur.name) + (g.wk ? ` · week ${g.wk} of ${g.cur.weeks || 5}` : '') : 'No program yet'}</div></div>
+            <div class="muted small">${g.cur ? esc(g.cur.name) + (g.wk ? ` · week ${g.wk} of ${g.cur.weeks || 5}` : '') : 'No program yet'}</div>
+            ${quietPill(g.last, l.accepted_at)}</div>
           ${icon('chevronRight', 18)}</div>
         <div class="glance">
           <div><b class="num">${g.week}</b><span>workouts, last 7 days</span></div>
@@ -291,7 +294,8 @@ async function renderClient(uid) {
         return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(x.name)} ${curPill(x.id)}</div>
           <div class="muted small">${x.kind === 'single' ? 'One-off workout' : `${esc(styleOf(x).short)} · ${programWeeksDone(x)}/${x.weeks || 5} weeks done`} · ${mine ? 'assigned by you' : x.from ? 'from ' + esc(x.from.name || 'a trainer') : 'their own'}</div></div>
           ${x.id === curId && g.curKnown || x.kind === 'single' ? '' : `<button class="chip" data-cact="client-current" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">Make current</button>`}
-          ${mine ? `<button class="chip" data-cact="client-edit" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('pencil', 14)}Edit</button>` : ''}</div>`; }).join('')
+          ${mine ? `<button class="chip" data-cact="client-edit" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('pencil', 14)}Edit</button>
+            <button class="icon-btn del-btn" data-cact="client-remove" data-uid="${esc(uid)}" data-pid="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">${ICON_TRASH}</button>` : ''}</div>`; }).join('')
         : `<div class="muted small" style="padding:14px 0">${esc(firstName(l.otherName) || 'They')} has no programs yet. Assign one and it appears on their phone.</div>`}</div>
       <div class="section"><span class="eyebrow">Program progress</span>${p ? `<button class="link-btn small" data-cact="client-pdf" data-uid="${esc(uid)}">${icon('share', 14)} Summary PDF</button>` : ''}</div>
       ${progs.length > 1 ? `<label class="field prog-select"><span>Show progress for</span><select data-cact="client-prog" data-uid="${esc(uid)}">
@@ -367,7 +371,7 @@ function assignProgram(uid) {
 function editClientProgram(uid, pid) {
   const c = Coach.clients[uid]; if (!c) return;
   const p = c.state.programs.find(x => x.id === pid); if (!p) return;
-  draft = { key: 'client-edit', isNew: false, single: p.kind === 'single', vi: 0, p: editableCopy(p), target: clientTarget(uid) };
+  draft = { key: 'client-edit', isNew: false, single: p.kind === 'single', vi: 0, p: editableCopy(p), target: clientTarget(uid), orig: JSON.stringify(p) };
   location.hash = '#/build/client-edit';
 }
 async function coachSaveDraft(d) {
@@ -382,14 +386,58 @@ async function coachSaveDraft(d) {
   }
   p.from = { id: Backend.user().id, name: myCoachName() };
   p.trainerAt = now;  // the client's app shows "new" / "updated" from this
-  try { await Backend.saveClientProgram(t.uid, p); }
+  try {
+    if (!isNew && d.orig) {  // did they change it (or delete it) while we were editing?
+      const theirs = await Backend.getClientProgram(t.uid, p.id), who = firstName(t.name) || 'Your client';
+      if (!theirs && !confirm(`${who} deleted this program from their app. Send it to them again?`)) { if (btn) btn.disabled = false; return; }
+      if (theirs && JSON.stringify(theirs) !== d.orig &&
+        !confirm(`${who} changed this program since you opened it. Save your version anyway? Their changes to it will be replaced (their logged workouts are kept).`)) { if (btn) btn.disabled = false; return; }
+    }
+    await Backend.saveClientProgram(t.uid, p);
+  }
   catch (e) { if (isNew) p.id = ''; if (btn) btn.disabled = false; return coachErr(e); }
   draft = null; delete Coach.clients[t.uid]; clientUi.pid = p.id;
   toast(isNew ? `Sent to ${firstName(t.name) || 'your client'}` : 'Changes saved. They see them next time they open the app');
   location.hash = t.back;
 }
 
+// Trainer removes a program they assigned. Only when nothing is logged in it, so no history is lost.
+// It's flagged here; the client's app then deletes it (only the owner can delete).
+async function removeClientProgram(uid, pid) {
+  const c = Coach.clients[uid], p = c && c.state.programs.find(x => x.id === pid); if (!p) return;
+  const logged = Object.keys(c.state.logs).some(k => k.startsWith(pid + '|') && entryHasData(c.state.logs[k])) || Object.keys(c.state.done).some(k => k.startsWith(pid + '|'));
+  const who = firstName(clientTarget(uid).name) || 'your client';
+  if (logged) return alert(`${who} has already logged workouts in ${p.name}, so it can't be removed from here (that would delete their history). Ask them to delete it if they don't need it.`);
+  if (!confirm(`Remove ${p.name} from ${who}'s programs?`)) return;
+  try {
+    await Backend.saveClientProgram(uid, { ...p, removedByTrainer: true, trainerAt: new Date().toISOString() });
+    if (c.state.settings && c.state.settings.currentProgram === pid) toast('That was their current program; their app will pick another');
+    else toast(`Removed from ${who}'s programs`);
+    delete Coach.clients[uid]; if (clientUi.pid === pid) clientUi.pid = null;
+    renderClient(uid);
+  } catch (e) { coachErr(e); }
+}
+function quietPill(last, since) {
+  const d = daysAgo(last || (since || '').slice(0, 10));
+  if (d == null || d < 5) return '';
+  return `<span class="pill warn" style="margin-top:6px">${last ? `No workout in ${d} days` : `No workouts yet · linked ${d} days ago`}</span>`;
+}
+
 // ---------- client side: programs from a trainer
+function coachDropRemoved() {  // after loading: delete programs my trainer removed (unless I logged in them)
+  const gone = S.programs.filter(p => p.removedByTrainer);
+  if (!gone.length) return;
+  for (const p of gone) {
+    const logged = Object.keys(S.logs).some(k => k.startsWith(p.id + '|') && entryHasData(S.logs[k])) || Object.keys(S.done).some(k => k.startsWith(p.id + '|'));
+    if (logged) { delete p.removedByTrainer; continue; }  // keep it: I've trained in it
+    S.programs = S.programs.filter(x => x !== p);
+    if (S.settings.currentProgram === p.id) S.settings.currentProgram = null;
+    setTimeout(() => toast(`${firstName(p.from && p.from.name) || 'Your trainer'} removed ${p.name}`), 400);
+  }
+  save();
+}
+
+// ---------- client side: programs from a trainer (news)
 const SEEN_KEY = 'liftlog:trainer-seen';
 const seenMap = () => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'); } catch (e) { return {}; } };
 function markSeen(pid, at) { const m = seenMap(); m[pid] = at; localStorage.setItem(SEEN_KEY, JSON.stringify(m)); }
@@ -428,6 +476,8 @@ document.addEventListener('click', async ev => {
   else if (a === 'client-pdf') clientPdf(t.dataset.uid, true);
   else if (a === 'client-report') clientPdf(t.dataset.uid, false);
   else if (a === 'assign') assignProgram(t.dataset.uid);
+  else if (a === 'client-remove') removeClientProgram(t.dataset.uid, t.dataset.pid);
+  else if (a === 'clients-refresh') { Coach.clients = {}; renderClients(); }
   else if (a === 'client-current') {
     const uid = t.dataset.uid, c = Coach.clients[uid], p = c && c.state.programs.find(x => x.id === t.dataset.pid);
     if (!p) return;

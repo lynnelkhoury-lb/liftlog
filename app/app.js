@@ -70,6 +70,7 @@ async function loadUserData() {
     S = blank(); setSync(offline ? 'offline' : 'synced');
   }
   if (!S.profile.name && Backend.user().name) S.profile.name = Backend.user().name;
+  coachDropRemoved();
   sync.loadedAt = Date.now();
 }
 // Coming back to the app after a while: pick up what a trainer sent (not mid-workout or mid-edit)
