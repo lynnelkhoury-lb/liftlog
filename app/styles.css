@@ -441,3 +441,8 @@ body.picking .day-footer { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* staging copy only (added by config.js): makes it obvious this is not the live app */
+.env-ribbon { position: fixed; z-index: 1000; top: calc(env(safe-area-inset-top) + 4px); left: 50%; transform: translateX(-50%); pointer-events: none;
+  background: #e5484d; color: #fff; font: 700 10px/1 var(--font); letter-spacing: .12em; padding: 4px 10px; border-radius: 99px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+@media print { .env-ribbon { display: none; } }
