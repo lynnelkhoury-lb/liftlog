@@ -16,7 +16,7 @@ const ICON_LOGO = icon('barbell', 28);
 
 function toast(msg) {
   document.querySelectorAll('.toast').forEach(t => t.remove());
-  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.setAttribute('aria-live', 'polite'); t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
 }
 
@@ -619,12 +619,12 @@ function areaChart(points, id, unit = 'kg') {
   points.forEach((p, i) => {
     if (p.group !== lastG) {
       lastG = p.group;
-      groups += `<line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${H - pb}" stroke="rgba(255,255,255,.06)"/><text x="${X(i) + 3}" y="${H - 8}" font-size="10" font-weight="600" fill="#7a7f87">${esc(p.group)}</text>`;
+      groups += `<line x1="${X(i)}" x2="${X(i)}" y1="${pt}" y2="${H - pb}" stroke="rgba(255,255,255,.06)"/><text x="${X(i) + 3}" y="${H - 8}" font-size="10" font-weight="600" fill="#90959d">${esc(p.group)}</text>`;
     }
   });
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" data-chart="${id}">
     
-    ${ticks.map(t => `<line x1="${pl}" x2="${W - pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(255,255,255,.05)"/><text x="${pl - 6}" y="${Y(t) + 3.5}" font-size="10" fill="#7a7f87" text-anchor="end">${Math.round(t)}</text>`).join('')}
+    ${ticks.map(t => `<line x1="${pl}" x2="${W - pr}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(255,255,255,.05)"/><text x="${pl - 6}" y="${Y(t) + 3.5}" font-size="10" fill="#90959d" text-anchor="end">${Math.round(t)}</text>`).join('')}
     ${groups}
     <path d="${area}" fill="rgba(241,239,234,.06)"/>
     <path d="${line}" fill="none" stroke="#f1efea" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
@@ -643,7 +643,7 @@ function setTitle(t, back) {
   $('#backBtn').hidden = !back;
   $('#backBtn').onclick = back ? () => { location.hash = back; } : null;
 }
-function setTab(t) { document.querySelectorAll('.tabbar a').forEach(a => a.classList.toggle('on', a.dataset.tab === t)); }
+function setTab(t) { document.querySelectorAll('.tabbar a').forEach(a => { const on = a.dataset.tab === t; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }); }
 
 let ui = { progressTab: 'overview', cat: 'all', metric: 'max' };
 function route() {
@@ -849,7 +849,7 @@ function renderHome() {
           <h3>${esc(d.name)}${d.title ? ` <span class="muted" style="font-weight:500">· ${esc(d.title)}</span>` : ''}</h3>
           <div class="muted small">${total} exercises${d.kind === 'circuit' && d.rounds ? ' · ' + esc(d.rounds) : ''}${logged ? ` · <span style="color:var(--info)">${logged} logged</span>` : ''}</div>
         </a>
-        <a class="chev" href="#/day/${p.id}/${week}/${d.id}">${ICON_CHEV}</a>
+        <a class="chev" href="#/day/${p.id}/${week}/${d.id}" aria-label="Open ${esc(d.name)}" tabindex="-1">${ICON_CHEV}</a>
       </div>`;
     }).join('')}
     ${singlesSection()}`;
@@ -917,8 +917,8 @@ function exCard(p, week, day, ex) {
     const pw = rec && rec.weights && rec.weights[i] ? rec.weights[i] : prev && prev.e.sets && prev.e.sets[i] ? prev.e.sets[i].w : '';
     const rp = perSetReps ? (perSetReps[i] || '') : (ex.reps || '');
     rows += `<span class="lbl">${label} ${i + 1}</span>
-      <input inputmode="decimal" data-f="w" data-i="${i}" value="${esc(s.w)}" placeholder="${esc(pw || '–')}">
-      <input data-f="r" data-i="${i}" value="${esc(s.r)}" placeholder="${esc(rp || '–')}">`;
+      <input inputmode="decimal" data-f="w" data-i="${i}" value="${esc(s.w)}" placeholder="${esc(pw || '–')}" aria-label="Set ${i + 1} weight">
+      <input data-f="r" data-i="${i}" value="${esc(s.r)}" placeholder="${esc(rp || '–')}" aria-label="Set ${i + 1} reps">`;
   }
   return `<div class="card ex" data-key="${esc(k)}" data-name="${esc(ex.name)}" data-sets="${n}">
     <div class="ex-head">
@@ -947,7 +947,7 @@ function exCard(p, week, day, ex) {
       <a class="chip" href="#/progress/${encodeURIComponent(exKey(ex.name))}">History</a>
       ${ex.extra ? `<button class="chip" data-act="del-extra">Remove</button>` : ''}
     </div>
-    <textarea data-f="note" rows="1" placeholder="Notes: band colour, assistance, how it felt…">${esc(e ? e.note : '')}</textarea>
+    <textarea data-f="note" rows="1" aria-label="Notes" placeholder="Notes: band colour, assistance, how it felt…">${esc(e ? e.note : '')}</textarea>
   </div>`;
 }
 function entryFor(card) {
@@ -1207,9 +1207,20 @@ function renderAccount() {
 }
 function sheet(html, onSubmit, onClose) {
   const bg = document.createElement('div'); bg.className = 'sheet-bg';
-  bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div>${html}</div>`;
+  const h = bg.querySelector('h2'); if (h) { h.id = h.id || 'sh' + Math.random().toString(36).slice(2, 8); bg.firstChild.setAttribute('aria-labelledby', h.id); }
+  const opener = document.activeElement;  // focus goes back here when the sheet closes
   document.body.appendChild(bg);
-  const close = () => { if (!bg.isConnected) return; bg.remove(); if (onClose) onClose(); };
+  const onKey = ev => {
+    if (ev.key === 'Escape') { ev.preventDefault(); close(); return; }
+    if (ev.key !== 'Tab') return;  // keep keyboard focus inside the sheet
+    const f = [...bg.querySelectorAll('button,a[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x => !x.disabled && x.offsetParent);
+    if (!f.length) return;
+    if (ev.shiftKey && document.activeElement === f[0]) { ev.preventDefault(); f[f.length - 1].focus(); }
+    else if (!ev.shiftKey && document.activeElement === f[f.length - 1]) { ev.preventDefault(); f[0].focus(); }
+  };
+  document.addEventListener('keydown', onKey);
+  const close = () => { if (!bg.isConnected) return; bg.remove(); document.removeEventListener('keydown', onKey); if (opener && opener.isConnected && opener.focus) opener.focus({ preventScroll: true }); if (onClose) onClose(); };
   bg.addEventListener('click', ev => { if (ev.target === bg || ev.target.closest('[data-close]')) close(); });
   const form = bg.querySelector('form');
   if (form) form.addEventListener('submit', async ev => { ev.preventDefault(); if (await onSubmit(Object.fromEntries(new FormData(form)), form) !== false) close(); });

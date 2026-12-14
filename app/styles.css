@@ -11,7 +11,7 @@
   --border-strong: rgba(255, 255, 255, .16);
   --text: #f1efea;            /* chalk */
   --muted: #a4a8af;
-  --faint: #7a7f87;
+  --faint: #90959d;            /* ≥4.5:1 on every card surface */
   --accent: #f2c14e;          /* plate yellow */
   --accent-ink: #1d1700;
   --accent-bg: rgba(242, 193, 78, .12);
@@ -23,6 +23,8 @@
   --warn-bg: rgba(240, 145, 58, .1);
   --danger: #e5484d;          /* plate red */
   --danger-bg: rgba(229, 72, 77, .1);
+  --danger-text: #ff7a7e;     /* red text that stays readable (≥4.5:1) on dark surfaces */
+  --danger-solid: #c42b30;    /* red fills behind white text */
   --font: 'Barlow', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-num: 'Barlow Semi Condensed', 'Barlow', system-ui, sans-serif;
   --radius-lg: 20px;          /* hero */
@@ -43,7 +45,7 @@ body {
   -webkit-font-smoothing: antialiased;
   padding-top: calc(56px + var(--safe-t));
   padding-bottom: calc(84px + var(--safe-b));
-  min-height: 100vh;
+  min-height: 100vh; min-height: 100dvh;
 }
 body.no-chrome { padding-top: var(--safe-t); padding-bottom: var(--safe-b); }
 body.no-chrome .topbar, body.no-chrome .tabbar { display: none; }
@@ -136,7 +138,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .btn[disabled] { opacity: .45; }
 .btn.secondary { background: var(--surface-2); color: var(--text); border-color: var(--border); }
 .btn.secondary:active { background: var(--surface-3); }
-.btn.danger { background: transparent; color: var(--danger); border-color: rgba(229, 72, 77, .35); }
+.btn.danger { background: transparent; color: var(--danger-text); border-color: rgba(229, 72, 77, .35); }
 .btn.danger:active { background: var(--danger-bg); }
 .btn.done { background: var(--good-bg); color: var(--good); border-color: rgba(76, 195, 138, .35); }
 .link-btn { background: none; border: 0; color: var(--accent); font-weight: 600; padding: 8px 4px; }
@@ -161,7 +163,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .chips-scroll::-webkit-scrollbar { display: none; }
 
 /* ---------- auth ---------- */
-.auth { min-height: calc(100vh - var(--safe-t) - var(--safe-b)); display: flex; flex-direction: column; justify-content: center; padding: 24px 22px; max-width: 420px; margin: 0 auto; }
+.auth { min-height: calc(100vh - var(--safe-t) - var(--safe-b)); min-height: calc(100dvh - var(--safe-t) - var(--safe-b)); display: flex; flex-direction: column; justify-content: center; padding: 24px 22px; max-width: 420px; margin: 0 auto; }
 .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; }
 .brand-mark { width: 52px; height: 52px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
 .brand-mark svg { width: 30px; height: 30px; }
@@ -444,7 +446,7 @@ body.picking .day-footer { visibility: hidden; }
 
 /* staging copy only (added by config.js): makes it obvious this is not the live app */
 .env-ribbon { position: fixed; z-index: 1000; top: calc(env(safe-area-inset-top) + 4px); left: 50%; transform: translateX(-50%); pointer-events: none;
-  background: #e5484d; color: #fff; font: 700 10px/1 var(--font); letter-spacing: .12em; padding: 4px 10px; border-radius: 99px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+  background: var(--danger-solid); color: #fff; font: 700 11px/1 var(--font); letter-spacing: .12em; padding: 4px 10px; border-radius: 99px; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
 @media print { .env-ribbon { display: none; } }
 
 /* ---------- trainers & clients ---------- */
@@ -471,14 +473,14 @@ a.client-card:active { transform: scale(.99); }
 .mx { border-collapse: collapse; min-width: 100%; font-size: 13px; }
 .mx th, .mx td { padding: 8px 8px; text-align: center; white-space: nowrap; border-bottom: 1px solid var(--border); font-family: var(--font-num); }
 .mx th { font: 600 12px var(--font); color: var(--muted); }
-.mx th small { display: block; font-weight: 500; color: var(--faint); font-size: 11px; }
+.mx th small { display: block; font-weight: 500; color: var(--faint); font-size: 12px; }
 .mx td:first-child, .mx th:first-child { position: sticky; left: 0; background: var(--surface); text-align: left; white-space: normal; min-width: 128px; font-family: var(--font); z-index: 1; }
 .mx td:first-child small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
 .mx .mx-empty { color: var(--faint); }
 .mx .mx-chg { font-weight: 700; color: var(--good); }
-.mx-pr { font-style: normal; margin-left: 4px; font: 700 10px var(--font); color: var(--accent-ink); background: var(--accent); border-radius: 4px; padding: 1px 4px; vertical-align: 1px; }
+.mx-pr { font-style: normal; margin-left: 4px; font: 700 11px var(--font); color: var(--accent-ink); background: var(--accent); border-radius: 4px; padding: 1px 4px; vertical-align: 1px; }
 .mx tr.mx-day td { background: var(--surface-2); text-align: left; padding: 6px 8px; position: static; }
-.mx tr.mx-day span { position: sticky; left: 8px; font: 600 11px var(--font); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.mx tr.mx-day span { position: sticky; left: 8px; font: 600 12px var(--font); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 /* Trainer pages flow with the window: no fixed breakpoints for the grid, so resizing reflows smoothly */
 body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); padding-right: clamp(16px, 3vw, 32px); }
 .clients-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
@@ -495,7 +497,7 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
 .pl-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: none; width: 104px; }
 .pl-actions:empty { display: none; }
 .pl-actions .chip { justify-content: center; min-height: 34px; padding: 0 8px; font-size: 13px; gap: 4px; }
-.chip.danger-chip { color: var(--danger); }
+.chip.danger-chip { color: var(--danger-text); }
 .cur-switch { display: flex; gap: 8px; overflow-x: auto; margin: 12px -16px 4px; padding: 0 16px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .cur-switch::-webkit-scrollbar { display: none; }
 .cur-switch button { flex: 1 0 auto; min-width: 140px; max-width: 260px; text-align: left; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); display: flex; flex-direction: column; gap: 2px; min-height: 52px; }
@@ -521,7 +523,7 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
 .bad-text { color: #ff8589; }
 .good-text { color: var(--good); }
 .tabbar a { position: relative; }
-.tab-badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.tab-badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--danger-solid); color: #fff; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; }
 .wk-row { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--border); }
 .wk-row:last-child { border-bottom: 0; }
 .wk-n { display: flex; flex-direction: column; min-width: 96px; }
@@ -532,7 +534,7 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
 .missed-card { border-color: rgba(240, 145, 58, .45); }
 .chips-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
 .link-btn.tiny { font-size: 12px; padding: 0; min-height: 0; }
-.link-btn.danger-link { color: #ff8589; }
+.link-btn.danger-link { color: var(--danger-text); }
 .past-item { opacity: .85; }
 .ex-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; margin-bottom: 8px; }
 .ex-item { border-bottom: 1px solid var(--border); }
@@ -550,3 +552,21 @@ body.is-trainer .tabbar a[data-tab="clients"] { order: -1; }  /* trainers: Clien
 .ask-msg { font-size: 16px; line-height: 1.45; margin: 6px 0 18px; color: var(--text); }
 .btn.danger-solid { background: var(--danger); color: #fff; border-color: var(--danger); }
 .btn.danger-solid:active { filter: brightness(.9); }
+
+/* ---------- accessibility & touch pass (UI/UX review) ---------- */
+/* Every tap target reaches 44×44 px. Small-looking controls keep their look; an invisible layer widens what can be tapped. */
+button, a, input, select, textarea, label { touch-action: manipulation; }
+.chip, .link-btn, .segmented button, .style-chip, .check, .icon-btn, .ex-list-btn, a.chev { position: relative; }
+.chip::after, .style-chip::after, .link-btn::after { content: ''; position: absolute; inset: -5px -2px; }
+.link-btn.tiny::after { inset: -14px -6px; }
+.segmented button::after { content: ''; position: absolute; inset: -3px 0; }
+.check::after { content: ''; position: absolute; inset: -6px; }
+.icon-btn::after, .ex-list-btn::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; }
+.icon-btn.sm::after, .ex-list-btn::after { inset: -5px; }
+a.chev { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin-right: -12px; }
+a.meta { min-height: 44px; }
+.build-note, .build-grid input, .build-ex input { min-height: 44px; }
+.link-btn { min-height: 36px; min-width: 44px; }
+/* Keyboard focus that is always visible, also on fields (the accent border alone is too subtle) */
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ex-row:focus-visible, .cur-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

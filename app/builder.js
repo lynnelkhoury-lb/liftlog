@@ -124,14 +124,14 @@ function renderBuilder(key) {
           <button class="icon-btn sm" data-bact="ex-up" data-d="${di}" data-e="${ei}" aria-label="Move exercise up" ${ei === 0 ? 'disabled' : ''}>${icon('chevronUp', 18)}</button>
           <button class="icon-btn sm" data-bact="ex-down" data-d="${di}" data-e="${ei}" aria-label="Move exercise down" ${ei === d.exercises.length - 1 ? 'disabled' : ''}>${icon('chevronDown', 18)}</button>
           <button class="icon-btn sm del-btn" data-bact="ex-del" data-d="${di}" data-e="${ei}" aria-label="Remove exercise">${icon('x', 18)}</button></div>
-        <div class="ex-name"><input data-be="${di}.${ei}" data-f="name" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="exPick" autocomplete="off" autocapitalize="words" placeholder="Choose or type an exercise" value="${esc(e.name)}"><button type="button" class="ex-list-btn" tabindex="-1" aria-label="Show exercise list">${icon('chevronDown', 18)}</button></div>
+        <div class="ex-name"><input data-be="${di}.${ei}" data-f="name" role="combobox" aria-label="Exercise name" aria-autocomplete="list" aria-expanded="false" aria-controls="exPick" autocomplete="off" autocapitalize="words" placeholder="Choose or type an exercise" value="${esc(e.name)}"><button type="button" class="ex-list-btn" tabindex="-1" aria-label="Show exercise list">${icon('chevronDown', 18)}</button></div>
         <div class="build-grid">
           <label><span>Sets</span><input data-be="${di}.${ei}" data-f="sets" inputmode="numeric" placeholder="${d.kind === 'circuit' ? '–' : '3'}" value="${esc(e.sets)}"></label>
           <label><span>Reps / time</span><input data-be="${di}.${ei}" data-f="reps" placeholder="10, 8-12, 45s" value="${esc(e.reps)}"></label>
           <label><span>Rest</span><input data-be="${di}.${ei}" data-f="rest" placeholder="60s" value="${esc(e.rest)}"></label>
           <label><span>Tempo</span><input data-be="${di}.${ei}" data-f="tempo" placeholder="3-1-1" value="${esc(e.tempo)}"></label>
         </div>
-        <input class="build-note" data-be="${di}.${ei}" data-f="notes" placeholder="Notes / cues (optional)" value="${esc(e.notes)}">
+        <input class="build-note" data-be="${di}.${ei}" data-f="notes" aria-label="Notes or cues for this exercise" placeholder="Notes / cues (optional)" value="${esc(e.notes)}">
       </div>`).join('')}</div>
       <button class="btn secondary" data-bact="ex-add" data-d="${di}">+ Add exercise</button>
     </div>`;
