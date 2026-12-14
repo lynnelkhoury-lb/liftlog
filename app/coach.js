@@ -567,7 +567,7 @@ function exerciseDetail(x, uid, multi) {
     ${avail.length > 1 ? `<div class="metric-tabs">${avail.map(([k, m]) => `<button class="chip ${k === mk ? 'on' : ''}" data-cact="client-metric" data-uid="${esc(uid)}" data-v="${k}">${m[0]}</button>`).join('')}</div>` : ''}
     <div class="readout"><span class="v num">${last != null ? fmtNum(last) : '–'}</span><span class="muted">kg · latest</span></div>
     ${pts.length > 1 ? areaChart(pts, 'cex') : '<div class="muted small">Needs at least 2 sessions to draw a chart.</div>'}
-    ${pts.length > 1 ? '<div class="faint tiny" style="margin:6px 0 4px">Tap the chart to see each session. Gold dots are PRs.</div>' : ''}
+    ${pts.length > 1 ? '<div class="faint tiny" style="margin:6px 0 4px">Tap the chart to see each session. Lime dots are PRs.</div>' : ''}
     <div class="ex-sessions">${x.h.slice().reverse().map(s => { const dd = S.done[dayKey(s.pid, s.week, s.did)];
       return `<div class="session"><div class="row" style="gap:8px"><b>Week ${s.week}</b><span class="muted small">${esc(dayName(s))}${multi && s.p ? ' · ' + esc(s.p.name) : ''}</span>${isPR(s.pid, s.week, s.e) ? '<span class="badge">PR</span>' : ''}<span class="spacer"></span><span class="faint tiny">${/^\d{4}/.test(dd || '') ? esc(fmtShort(dd)) : ''}</span></div>
         <div class="small" style="margin-top:4px;color:#d6d6d6">${esc(fmtEntry(s.e)) || '<span class="muted">—</span>'}</div></div>`; }).join('')}</div>

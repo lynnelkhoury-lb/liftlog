@@ -1121,7 +1121,7 @@ function renderExercise(key) {
       <div class="metric-tabs">${avail.map(([k, x]) => `<button class="chip ${k === ui.metric ? 'on' : ''}" data-act="metric" data-v="${k}">${x.label}</button>`).join('')}</div>
       <div class="readout" data-readout="ex"><span class="v num">${last != null ? fmtNum(last) : '–'}</span><span class="muted">kg · latest</span></div>
       ${pts.length > 1 ? areaChart(pts, 'ex') : '<div class="muted small">Need at least 2 sessions to draw a chart.</div>'}
-      <div class="faint tiny" style="margin-top:6px">Tap the chart to see each session. Gold dots are PRs. Lb converted to kg.</div>
+      <div class="faint tiny" style="margin-top:6px">Tap the chart to see each session. Lime dots are PRs. Lb converted to kg.</div>
     </div>` : ''}
     <div class="section"><span class="eyebrow">All sessions · ${h.length}</span></div>
     <div class="card flush">

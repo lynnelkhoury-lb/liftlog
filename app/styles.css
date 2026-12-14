@@ -616,3 +616,27 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .dash-tile.warn { border-color: transparent; }
 .dash-tile.bad { border-color: transparent; }
 .bar i { background: var(--accent); }
+/* ---------- premium dark: remaining screens ---------- */
+.last { background: var(--surface-2) !important; border: 0 !important; }
+.last b, .last .txt b { color: var(--muted) !important; font-weight: 600; }
+.day-tip { background: var(--surface-2); border: 0; border-left: 0; border-radius: var(--radius-md); }
+.day-tip-ico { color: var(--accent); }
+.coach { border: 0; background: var(--surface-2); }
+.coach.good, .coach.warn { border: 0; }
+.coach-text { color: #d6d6d6; }
+.coach.info .coach-ico, .coach.info .coach-title { color: var(--text); }
+.coach.info .coach-ico { background: var(--surface-3); }
+.notice.err { color: var(--danger-text); border: 0; }
+.notice.ok { border: 0; }
+.notice.info { background: var(--surface-2); color: var(--text); border: 0; }
+.timer { border-color: transparent; }
+.timer-time { font-weight: 600; letter-spacing: -.03em; }
+.timer.done .timer-time { color: var(--accent); }
+.trainer-news { border: 0; background: var(--surface); }
+.trainer-news .icon-tile { background: var(--accent-bg); color: var(--accent); }
+.missed-card { border: 0; background: var(--surface); }
+.celebrate { border: 0; }
+.sheet { border: 0; }
+.sheet h2 { letter-spacing: -.02em; }
+.icon-tile { border: 0; }
+.avatar { background: var(--accent); color: var(--accent-ink); }
