@@ -14,8 +14,8 @@
       supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdweHd0bHpnbnN6ZHBlcHJrbXFjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY1NTYxMTQsImV4cCI6MjExMjEzMjExNH0.OvW_buxybSy0IaSBptBB4yNX54urc6lpCcZ6foQd-E4',
     },
     staging: {
-      supabaseUrl: '',
-      supabaseAnonKey: '',
+      supabaseUrl: 'https://smyltpzieulnyjemywjy.supabase.co',
+      supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNteWx0cHppZXVsbnlqZW15d2p5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNDgwNzksImV4cCI6MjExMjgyNDA3OX0.wccpol5wpotnfDZbHzwsIWd_oW-m9W7_-eXyEN5rMjw',
     },
   };
   const staging = /\/staging(\/|$)/.test(location.pathname) || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
