@@ -103,8 +103,8 @@ const PDFW = (() => {
             this.text(tx, ty, ln, { size, bold: c.bold, color: c.color || (r.muted ? '#9a9ea5' : '#17181b') });
             if (c.badge && k === 0) {
               const bx = tx + width(ln, size, c.bold) + 4, bw = width(c.badge, size - 2, true) + 4;
-              this.rect(bx, ty - size + 1.5, bw, size + 1, '#f2c14e');
-              this.text(bx + 2, ty - 1, c.badge, { size: size - 2, bold: true, color: '#1d1700' });
+              this.rect(bx, ty - size + 1.5, bw, size + 1, '#d4f25a');
+              this.text(bx + 2, ty - 1, c.badge, { size: size - 2, bold: true, color: '#121500' });
             }
           });
         });
@@ -121,7 +121,9 @@ const PDFW = (() => {
       this.pages.forEach((ops, i) => {
         if (footer) {
           const t = footer(i + 1, this.pages.length);
-          ops.push(`BT /F1 7.5 Tf ${rgb('#9a9ea5')} rg ${this.M} ${this.M / 2} Td (${bytesOf(t.left || '')}) Tj ET`);
+          // small lime brand square before the footer text
+          ops.push(`${rgb('#d4f25a')} rg ${this.M} ${(this.M / 2 - 1).toFixed(2)} 7 7 re f`);
+          ops.push(`BT /F1 7.5 Tf ${rgb('#9a9ea5')} rg ${this.M + 12} ${this.M / 2} Td (${bytesOf(t.left || '')}) Tj ET`);
           const r = t.right || ''; ops.push(`BT /F1 7.5 Tf ${rgb('#9a9ea5')} rg ${(this.W - this.M - width(r, 7.5)).toFixed(2)} ${this.M / 2} Td (${bytesOf(r)}) Tj ET`);
         }
         const body = ops.join('\n');

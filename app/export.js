@@ -211,17 +211,37 @@ function reportHTML(data) {
 }
 
 // ---------- real PDF files (iPhone home-screen apps can't print, so the report is shared as a file)
+// brand: black band with the lime mark, then a light page (easy to print and read)
+const BRAND = { ink: '#0a0a0a', lime: '#d4f25a', limeInk: '#121500', grey: '#6b6f76', soft: '#a3a3a3' };
+function pdfMark(doc, x, y, s) {  // lime tile with a dark dumbbell
+  doc.rect(x, y, s, s, BRAND.lime);
+  const u = s / 30, c = y + s / 2;
+  doc.rect(x + 7 * u, c - 1.2 * u, 16 * u, 2.4 * u, BRAND.limeInk);                       // bar
+  [[5, 3, 12], [8, 3, 16], [19, 3, 16], [22, 3, 12]].forEach(([dx, w, h]) => doc.rect(x + dx * u, c - h * u / 2, w * u, h * u, BRAND.limeInk));  // plates
+}
 function pdfHeader(doc, kind, title) {
   const gen = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-  doc.para(`Lift Log · ${kind}`, { size: 8.5, bold: true, color: '#6b6f76' });
-  doc.gap(2); doc.para(title, { size: 20, bold: true, lh: 1.15 });
-  doc.para(`${S.profile.name ? S.profile.name + ' · ' : ''}Generated ${gen}`, { size: 8.5, color: '#6b6f76' });
+  const band = 76, M = doc.M;
+  doc.rect(0, 0, doc.W, band, BRAND.ink);
+  pdfMark(doc, M, 23, 30);
+  doc.text(M + 42, 37, 'Lift Log', { size: 15, bold: true, color: '#ffffff' });
+  doc.text(M + 42, 50, kind.toUpperCase(), { size: 7, bold: true, color: BRAND.lime });
+  const who = S.profile.name || '', r = doc.W - M;
+  if (who) doc.text(r - PDFW.width(who, 9.5, true), 37, who, { size: 9.5, bold: true, color: '#ffffff' });
+  const g = 'Generated ' + gen; doc.text(r - PDFW.width(g, 7.5), who ? 50 : 42, g, { size: 7.5, color: BRAND.soft });
+  // later pages get a slim band so every page carries the brand
+  doc.onNewPage = () => { doc.rect(0, 0, doc.W, 8, BRAND.ink); doc.rect(M, 0, 36, 8, BRAND.lime); doc.y = M + 4; };
+  doc.y = band + 22;
+  doc.para(title, { size: 22, bold: true, lh: 1.15, color: BRAND.ink });
+  doc.gap(6); doc.rect(M, doc.y, 36, 3.5, BRAND.lime); doc.gap(4);
 }
 function pdfSection(doc, title, meta) {
-  doc.ensure(70); doc.gap(16);
-  doc.para(title, { size: 13, bold: true });
-  doc.gap(3); doc.line(doc.M, doc.y, doc.W - doc.M, doc.y, '#17181b', 1.2); doc.gap(2);
-  if (meta) doc.para(meta, { size: 8, color: '#6b6f76' });
+  doc.ensure(140); doc.gap(18);  // keep a heading with its first rows
+  const y0 = doc.y;
+  doc.rect(doc.M, y0 + 3, 4, 13, BRAND.lime);
+  doc.para(title, { size: 13, bold: true, x: doc.M + 11, color: BRAND.ink });
+  doc.gap(4); doc.line(doc.M, doc.y, doc.W - doc.M, doc.y, BRAND.ink, 1); doc.gap(2);
+  if (meta) doc.para(meta, { size: 8, color: BRAND.grey });
 }
 const pdfFooter = title => (n, total) => ({ left: `Lift Log · ${title}`, right: `Page ${n} of ${total}` });
 function reportPDF(data) {
