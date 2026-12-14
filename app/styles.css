@@ -496,6 +496,13 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
 .pl-actions:empty { display: none; }
 .pl-actions .chip { justify-content: center; min-height: 34px; padding: 0 8px; font-size: 13px; gap: 4px; }
 .chip.danger-chip { color: var(--danger); }
+.cur-switch { display: flex; gap: 8px; overflow-x: auto; margin: 12px -16px 4px; padding: 0 16px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.cur-switch::-webkit-scrollbar { display: none; }
+.cur-switch button { flex: 1 0 auto; min-width: 140px; max-width: 260px; text-align: left; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); display: flex; flex-direction: column; gap: 2px; min-height: 52px; }
+.cur-switch button b { color: var(--text); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cur-switch button small { font-size: 12px; }
+.cur-switch button.on { border-color: var(--accent); background: var(--accent-bg); }
+.cur-switch button.on small { color: var(--accent); }
 @container (min-width: 560px) {
   .pl-actions { flex-direction: row; width: auto; align-items: center; }
   .pl-actions .chip { min-width: 96px; }

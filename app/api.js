@@ -183,8 +183,14 @@ const Backend = (() => {
       const pos = id => { const i = programOrder.indexOf(id); return i < 0 ? 1e9 : i; };
       const programs = prows.map(r => r.data).sort((a, b) => pos(a.id) - pos(b.id));
       const state = { ...(shared ? rest : {}), programs, logs: { ...looseLogs }, done: { ...looseDone } };
-      const cur = Array.isArray(current) ? current[0] : typeof current === 'string' ? { program: current } : null;
-      if (cur && cur.program) state.settings = { ...(state.settings || {}), currentProgram: cur.program, currentSetAt: cur.set_at || '' };
+      // rows: { source: 'self' | <my id> | 'legacy', program, set_at } (older function versions: no source / plain text)
+      const rows = Array.isArray(current) ? current : typeof current === 'string' ? [{ program: current }] : [];
+      const settings = state.settings = { ...(state.settings || {}) };
+      for (const r of rows) {
+        if (!r || !r.program) continue;
+        if (!r.source || r.source === 'legacy') { settings.currentProgram = r.program; settings.currentSetAt = r.set_at || ''; }
+        else (settings.currentBySource = { ...(settings.currentBySource || {}) })[r.source] = { pid: r.program, at: r.set_at || '' };
+      }
       for (const r of lrows) { Object.assign(state.logs, r.data.logs || {}); Object.assign(state.done, r.data.done || {}); }
       const times = [...urows, ...prows, ...lrows].map(r => r.updated_at).sort();
       return { state, shared, updatedAt: times[times.length - 1] || null };

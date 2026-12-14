@@ -220,7 +220,7 @@ function saveDraft() {
     p.source = p.source || (single ? 'One-off workout' : 'Created in app');
     p.custom = true; p.addedAt = today();
     S.programs.push(p);
-    if (!single) { S.settings.currentProgram = p.id; S.settings.currentSetAt = new Date().toISOString(); delete S.settings.weekByProgram[p.id]; }
+    if (!single) { setCurrent(p.id); delete S.settings.weekByProgram[p.id]; }
   } else {
     const i = S.programs.findIndex(x => x.id === p.id);
     if (i >= 0) S.programs[i] = p;

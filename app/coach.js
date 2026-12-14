@@ -158,44 +158,53 @@ function clientGlance(state) {
     const last = dates[dates.length - 1] || null;
     const week = dates.filter(d => daysAgo(d) <= 6).length;
     const prs = prEvents().filter(x => x.e && x.e.date && daysAgo(x.e.date) <= 14).length;
-    // current program: the one they set, else the one trained most recently
+    // current programs I can see (theirs + the one from me); headline: mine, else theirs, else latest trained
+    const curs = currents(), me = Backend.user().id;
     const lastByProg = {};
     for (const [k, d] of Object.entries(S.done)) { const pid = k.split('|')[0]; if (/^\d{4}/.test(d) && (!lastByProg[pid] || d > lastByProg[pid])) lastByProg[pid] = d; }
-    const cur = prog(S.settings.currentProgram) || [...S.programs].sort((a, b) => (lastByProg[b.id] || '').localeCompare(lastByProg[a.id] || ''))[0] || null;
+    const known = curs.find(p => sourceOf(p) === me) || curs.find(p => sourceOf(p) === 'self') || null;
+    const cur = known || [...S.programs].filter(p => p.kind !== 'single').sort((a, b) => (lastByProg[b.id] || '').localeCompare(lastByProg[a.id] || ''))[0] || null;
     let wk = null;
     if (cur && cur.kind !== 'single') { wk = 1; for (let w = 1; w <= (cur.weeks || 5); w++) if (daysFor(cur, w).some(d => S.done[dayKey(cur.id, w, d.id)])) wk = w; }
-    const curKnown = !!(cur && cur.id === S.settings.currentProgram);  // false = best guess (latest trained)
-    return { last, week, prs, cur, curKnown, wk, programs: S.programs.length };
+    const curKnown = !!known;  // false = best guess (latest trained)
+    return { last, week, prs, cur, curKnown, curIds: curs.map(p => p.id), wk, programs: S.programs.length };
   });
 }
-// Current program can be set by either side; the most recent choice wins.
+// Current programs: one per source (client's own, each trainer's). Either side can set one; for each
+// source the most recent choice wins. A trainer's choice lives on their coach link.
 const timeOf = t => { const n = t ? new Date(t).getTime() : 0; return isNaN(n) ? 0 : n; };
-function trainerPick(links) {  // newest current-program choice a trainer made on these links
-  return links.filter(l => l.status === 'active' && l.current_program && l.current_set_at)
-    .sort((a, b) => timeOf(b.current_set_at) - timeOf(a.current_set_at))[0] || null;
-}
 async function loadClientCached(uid, force) {
   const c = Coach.clients[uid];
   if (c && !force && Date.now() - c.at < 60000) return c;
   const r = await Backend.loadClient(uid);
-  const l = trainerPick((Coach.links || []).filter(x => x.role === 'trainer' && x.other === uid));
-  const st = r.state.settings || {};
-  if (l && timeOf(l.current_set_at) > timeOf(st.currentSetAt) && r.state.programs.some(p => p.id === l.current_program))
-    r.state.settings = { ...st, currentProgram: l.current_program, currentSetAt: l.current_set_at };
   r.state.programs = r.state.programs.filter(p => !p.removedByTrainer);
+  const st = r.state.settings = { ...(r.state.settings || {}) };
+  const m = st.currentBySource = { ...(st.currentBySource || {}) };
+  if (!Object.keys(m).length && st.currentProgram) {  // older single value
+    const p0 = r.state.programs.find(p => p.id === st.currentProgram);
+    if (p0) m[sourceOf(p0)] = { pid: p0.id, at: st.currentSetAt || '' };
+  }
+  const l = (Coach.links || []).find(x => x.role === 'trainer' && x.other === uid && x.status === 'active');
+  const lp = l && l.current_program && r.state.programs.find(p => p.id === l.current_program);
+  if (lp && lp.kind !== 'single') { const src = sourceOf(lp); if (!m[src] || timeOf(l.current_set_at) > timeOf(m[src].at)) m[src] = { pid: lp.id, at: l.current_set_at }; }
   return (Coach.clients[uid] = { ...r, at: Date.now() });
 }
 // Client side: apply a trainer's choice if it's newer than mine
 async function coachApplyCurrent() {
   if (!Backend.remote) return;
   try { await coachLoadLinks(); } catch (e) { return; }
-  const l = trainerPick(Coach.links.filter(x => x.role === 'client'));
-  if (!l || timeOf(l.current_set_at) <= timeOf(S.settings.currentSetAt)) return;
-  const p = prog(l.current_program); if (!p) return;  // that program isn't on this phone (yet)
-  const changed = S.settings.currentProgram !== p.id;
-  S.settings.currentProgram = p.id; S.settings.currentSetAt = new Date(l.current_set_at).toISOString();
+  const m = currentMap(); let dirty = false, news = null;
+  for (const l of Coach.links.filter(x => x.role === 'client' && x.status === 'active' && x.current_program && x.current_set_at)) {
+    const p = prog(l.current_program); if (!p || p.kind === 'single') continue;  // not on this phone (yet)
+    const src = sourceOf(p), e = m[src], at = new Date(l.current_set_at).toISOString();
+    if (e && timeOf(e.at) >= timeOf(at)) continue;  // I chose more recently
+    dirty = true;
+    if (e && e.pid === p.id) { e.at = at; continue; }
+    m[src] = { pid: p.id, at }; S.settings.currentProgram = p.id; news = { p, l };
+  }
+  if (!dirty) return;
   save();
-  if (changed) setTimeout(() => toast(`${firstName(l.otherName) || 'Your trainer'} set your current program: ${p.name}`), 300);
+  if (news) setTimeout(() => toast(`${firstName(news.l.otherName) || 'Your trainer'} set a current program: ${news.p.name}`), 300);
 }
 
 // ---------- #/clients (trainer)
@@ -255,7 +264,8 @@ async function renderClient(uid) {
   setTitle(l.otherName || 'Client', '#/clients');
   const g = clientGlance(d.state);
   const curId = g.cur && g.cur.id;
-  const curPill = id => id === curId ? `<span class="pill ${g.curKnown ? 'good' : 'neutral'}">${g.curKnown ? 'Current' : 'Latest trained'}</span>` : '';
+  const isCur = id => g.curIds.includes(id);
+  const curPill = id => isCur(id) ? '<span class="pill good">Current</span>' : !g.curKnown && id === curId ? '<span class="pill neutral">Latest trained</span>' : '';
   const html = withState(d.state, () => {
     const progs = [...programs(), ...singles()];
     if (!progs.some(p => p.id === clientUi.pid)) clientUi.pid = (g.cur || progs[0] || {}).id || null;
@@ -296,13 +306,13 @@ async function renderClient(uid) {
       <div class="card flush">${progs.length ? progs.map(x => { const mine = x.from && x.from.id === Backend.user().id;
         return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(x.name)} ${curPill(x.id)}</div>
           <div class="muted small">${x.kind === 'single' ? 'One-off workout' : `${esc(styleOf(x).short)} · ${programWeeksDone(x)}/${x.weeks || 5} weeks done`} · ${mine ? 'assigned by you' : x.from ? 'from ' + esc(x.from.name || 'a trainer') : 'their own'}</div></div>
-          <div class="pl-actions">${x.id === curId && g.curKnown || x.kind === 'single' ? '' : `<button class="chip" data-cact="client-current" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">Make current</button>`}
+          <div class="pl-actions">${isCur(x.id) || x.kind === 'single' ? '' : `<button class="chip" data-cact="client-current" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">Make current</button>`}
           ${mine ? `<button class="chip" data-cact="client-edit" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('pencil', 14)}Edit</button>
             <button class="chip danger-chip" data-cact="client-remove" data-uid="${esc(uid)}" data-pid="${esc(x.id)}" aria-label="Remove ${esc(x.name)}">${icon('trash', 14)}Remove</button>` : ''}</div></div>`; }).join('')
         : `<div class="muted small" style="padding:14px 0">${esc(firstName(l.otherName) || 'They')} has no programs yet. Assign one and it appears on their phone.</div>`}</div>
       <div class="section"><span class="eyebrow">Program progress</span>${p ? `<button class="link-btn small" data-cact="client-pdf" data-uid="${esc(uid)}">${icon('share', 14)} Summary PDF</button>` : ''}</div>
       ${progs.length > 1 ? `<label class="field prog-select"><span>Show progress for</span><select data-cact="client-prog" data-uid="${esc(uid)}">
-        ${progs.map(x => `<option value="${esc(x.id)}" ${x.id === clientUi.pid ? 'selected' : ''}>${esc(x.name)}${x.id === curId ? (g.curKnown ? '  (current)' : '  (latest trained)') : ''}</option>`).join('')}</select></label>` : ''}
+        ${progs.map(x => `<option value="${esc(x.id)}" ${x.id === clientUi.pid ? 'selected' : ''}>${esc(x.name)}${isCur(x.id) ? '  (current)' : !g.curKnown && x.id === curId ? '  (latest trained)' : ''}</option>`).join('')}</select></label>` : ''}
       <div class="card">${p ? `<div style="font-weight:700;margin-bottom:2px">${esc(p.name)} ${curPill(p.id)}</div><div class="muted small" style="margin-bottom:10px">${esc(styleOf(p).short)} · top set each week (weight × reps)</div>${matrix}` : '<div class="muted small">No programs yet.</div>'}</div>
       </div><div class="cl-recent">
       <div class="section"><span class="eyebrow">Recent workouts</span></div>
@@ -414,7 +424,7 @@ async function removeClientProgram(uid, pid) {
   if (!(await askUser(`Remove ${p.name} from ${who}'s programs?`, { ok: 'Remove', danger: true }))) return;
   try {
     await Backend.saveClientProgram(uid, { ...p, removedByTrainer: true, trainerAt: new Date().toISOString() });
-    if (c.state.settings && c.state.settings.currentProgram === pid) toast('That was their current program; their app will pick another');
+    if (Object.values((c.state.settings && c.state.settings.currentBySource) || {}).some(x => x.pid === pid)) toast('That was one of their current programs; it is removed from their app');
     else toast(`Removed from ${who}'s programs`);
     delete Coach.clients[uid]; if (clientUi.pid === pid) clientUi.pid = null;
     renderClient(uid);
@@ -434,7 +444,7 @@ function coachDropRemoved() {  // after loading: delete programs my trainer remo
     const logged = Object.keys(S.logs).some(k => k.startsWith(p.id + '|') && entryHasData(S.logs[k])) || Object.keys(S.done).some(k => k.startsWith(p.id + '|'));
     if (logged) { delete p.removedByTrainer; continue; }  // keep it: I've trained in it
     S.programs = S.programs.filter(x => x !== p);
-    if (S.settings.currentProgram === p.id) S.settings.currentProgram = null;
+    forgetCurrent(p.id);
     setTimeout(() => toast(`${firstName(p.from && p.from.name) || 'Your trainer'} removed ${p.name}`), 400);
   }
   save();
@@ -454,8 +464,8 @@ function trainerNewsBanner() {
       <div class="grow"><div style="font-weight:700">${fresh ? 'New program' : 'Program updated'}: ${esc(p.name)}</div>
         <div class="muted small">${fresh ? 'From' : 'Changed by'} ${esc(p.from.name || 'your trainer')}</div></div></div>
       <div class="row" style="gap:8px;margin-top:12px">
-        ${currentProgram() && currentProgram().id === p.id ? '' : `<button class="chip on" data-cact="news-start" data-pid="${esc(p.id)}">Make it my current program</button>`}
-        <button class="chip" data-cact="news-ok" data-pid="${esc(p.id)}">${currentProgram() && currentProgram().id === p.id ? 'Got it' : 'Later'}</button></div></div>`; }).join('');
+        ${isCurrent(p.id) ? '' : `<button class="chip on" data-cact="news-start" data-pid="${esc(p.id)}">Make it a current program</button>`}
+        <button class="chip" data-cact="news-ok" data-pid="${esc(p.id)}">${isCurrent(p.id) ? 'Got it' : 'Later'}</button></div></div>`; }).join('');
 }
 
 // ---------- actions (own attribute so they never clash with app.js's data-act)
@@ -496,7 +506,7 @@ document.addEventListener('click', async ev => {
   else if (a === 'news-start' || a === 'news-ok') {
     const p = prog(t.dataset.pid); if (!p) return;
     markSeen(p.id, p.trainerAt);
-    if (a === 'news-start') { S.settings.currentProgram = p.id; S.settings.currentSetAt = new Date().toISOString(); save(); toast(`${p.name} is now your current program`); }
+    if (a === 'news-start') { setCurrent(p.id); save(); toast(`${p.name} is now one of your current programs`); }
     route();
   }
 });

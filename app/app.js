@@ -71,6 +71,7 @@ async function loadUserData() {
   }
   if (!S.profile.name && Backend.user().name) S.profile.name = Backend.user().name;
   coachDropRemoved();
+  currentMap();  // convert older single-current data
   sync.loadedAt = Date.now();
 }
 // Coming back to the app after a while: pick up what a trainer sent (not mid-workout or mid-edit)
@@ -79,9 +80,9 @@ document.addEventListener('visibilitychange', async () => {
   if (/^#\/(day|build|client|clients|invite)\b/.test(location.hash) || document.querySelector('.sheet-bg')) return;
   const c = readCache(); if (c && c.dirty) return;
   const before = JSON.stringify(S.programs);
-  const curBefore = S.settings.currentProgram;
+  const curBefore = JSON.stringify(S.settings.currentBySource || {}) + S.settings.currentProgram;
   await loadUserData(); await coachApplyCurrent();
-  if (JSON.stringify(S.programs) !== before || S.settings.currentProgram !== curBefore) route();
+  if (JSON.stringify(S.programs) !== before || JSON.stringify(S.settings.currentBySource || {}) + S.settings.currentProgram !== curBefore) route();
 });
 function save() {
   if (typeof VIEWING !== 'undefined' && VIEWING) return;  // showing a client's training (read-only)
@@ -187,9 +188,38 @@ const sortIdx = (pid, week) => {
   return (p ? p.order : 0) * 100 + Number(week);
 };
 
+// Current programs: one per source (the client's own, and one from each trainer), so a trainer's
+// program never knocks out yours or another trainer's. settings.currentBySource = { self|trainerId: { pid, at } }.
+// settings.currentProgram is just which one the Workout tab is showing.
+const sourceOf = p => (p && p.from && p.from.id) || 'self';
+function currentMap() {
+  const st = S.settings;
+  if (!st.currentBySource) {  // older data: one current program
+    st.currentBySource = {};
+    const p = prog(st.currentProgram);
+    if (p && p.kind !== 'single') st.currentBySource[sourceOf(p)] = { pid: p.id, at: st.currentSetAt || '' };
+  }
+  return st.currentBySource;
+}
+function currents() {  // current programs, own first, then trainers' in the order they were chosen
+  const m = currentMap();
+  return Object.entries(m).map(([src, x]) => ({ src, at: x.at, p: prog(x.pid) })).filter(x => x.p && sourceOf(x.p) === x.src)
+    .sort((a, b) => (a.src === 'self' ? -1 : b.src === 'self' ? 1 : (a.at || '').localeCompare(b.at || ''))).map(x => x.p);
+}
+const isCurrent = pid => currents().some(p => p.id === pid);
+function setCurrent(pid, at) {  // make it current for its source (replacing only that source's) and show it
+  const p = prog(pid); if (!p) return;
+  if (p.kind !== 'single') currentMap()[sourceOf(p)] = { pid, at: at || new Date().toISOString() };
+  S.settings.currentProgram = pid;
+}
+function forgetCurrent(pid) {
+  const m = currentMap();
+  for (const k of Object.keys(m)) if (m[k].pid === pid) delete m[k];
+  if (S.settings.currentProgram === pid) S.settings.currentProgram = null;
+}
 function currentProgram() {
   let p = prog(S.settings.currentProgram);
-  if (!p) { p = programs()[0]; if (p) S.settings.currentProgram = p.id; }
+  if (!p) { p = currents()[0] || programs()[0]; if (p) S.settings.currentProgram = p.id; }
   return p;
 }
 function currentWeek(p) {
@@ -751,6 +781,12 @@ function renderEmpty() {
     ${singlesSection()}`;
 }
 
+function currentSwitcher(shown) {
+  const cs = currents();
+  if (cs.length < 2) return '';
+  return `<div class="cur-switch" role="tablist" aria-label="Your current programs">${cs.map(c => `<button role="tab" aria-selected="${c.id === shown.id}" class="${c.id === shown.id ? 'on' : ''}" data-act="view-current" data-id="${esc(c.id)}">
+      <b>${esc(c.name)}</b><small>${c.from ? 'from ' + esc(firstName(c.from.name) || 'trainer') : 'my program'}</small></button>`).join('')}</div>`;
+}
 function ring(frac, size = 64, stroke = 7) {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r;
   return `<svg viewBox="0 0 ${size} ${size}"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="${stroke}"/>
@@ -769,6 +805,7 @@ function renderHome() {
   view.innerHTML = `
     <div class="large-title">${first ? `Hi, ${esc(first)}` : 'Your training'}</div>
     ${trainerNewsBanner()}
+    ${currentSwitcher(p)}
     <div class="hero">
       <button class="picker" data-act="open-programs" aria-label="Change program">
         <span class="grow"><span class="eyebrow">Program</span><b>${esc(p.name)}</b></span>
@@ -1133,7 +1170,7 @@ function renderAccount() {
       ${programs().map(p => { const dup = programs().filter(x => x.name.trim().toLowerCase() === p.name.trim().toLowerCase()).length > 1;
         return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(p.name)}${dup ? ' <span class="pill warn">Possible duplicate</span>' : ''}</div>
         <div class="muted small">${esc(styleOf(p).short)} · ${programWeeksDone(p)}/${p.weeks || 5} weeks done · ${esc(p.source || '')}${dup ? ` · ${p.addedAt ? `imported ${esc(p.addedAt)}` : 'original'}` : ''}</div></div>
-        ${p.id === currentProgram().id ? '<span class="pill good">Current</span>' : `<button class="chip" data-act="set-current" data-id="${esc(p.id)}">Make current</button>`}
+        ${isCurrent(p.id) ? '<span class="pill good">Current</span>' : `<button class="chip" data-act="set-current" data-id="${esc(p.id)}">Make current</button>`}
         <button class="icon-btn del-btn" data-act="program-menu" data-id="${esc(p.id)}" aria-label="More for ${esc(p.name)}">${ICON_MORE}</button></div>`; }).join('')
         || '<div class="muted small" style="padding:14px 0">No programs yet.</div>'}
     </div>
@@ -1316,13 +1353,13 @@ function deleteProgram(pid) {
     logKeys.forEach(k => delete S.logs[k]);
     doneKeys.forEach(k => delete S.done[k]);
     delete S.settings.weekByProgram[pid];
-    if (S.settings.currentProgram === pid) S.settings.currentProgram = null;
+    forgetCurrent(pid);
     save(); close(); toast(`${p.name} deleted`); route();
   });
 }
 function programMenu(pid) {
   const p = prog(pid); if (!p) return;
-  const isCur = currentProgram() && currentProgram().id === pid;
+  const isCur = isCurrent(pid);
   const close = sheet(`<h2 style="margin-bottom:4px">${esc(p.name)}</h2><div class="muted small" style="margin-bottom:14px">${esc(styleOf(p).label)} · ${programWeeksDone(p)}/${p.weeks || 5} weeks done</div>
     <div class="stack">
       ${isCur ? '' : '<button class="btn secondary" data-m="current">Make current</button>'}
@@ -1332,7 +1369,7 @@ function programMenu(pid) {
     </div>`);
   document.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => {
     const a = b.dataset.m; close();
-    if (a === 'current') { S.settings.currentProgram = pid; S.settings.currentSetAt = new Date().toISOString(); save(); route(); }
+    if (a === 'current') { setCurrent(pid); save(); route(); }
     else if (a === 'edit') location.hash = '#/build/' + encodeURIComponent(pid);
     else if (a === 'export') openExport({ pid, scope: 'program' });
     else if (a === 'delete') deleteProgram(pid);
@@ -1345,7 +1382,7 @@ async function importData(obj) {
     const keepProfile = S.profile;
     S = normalize(obj);
     if (!obj.profile) S.profile = keepProfile;
-    S.settings.currentProgram = null; S.settings.weekByProgram = {};
+    S.settings.currentProgram = null; S.settings.currentBySource = {}; S.settings.weekByProgram = {};
     save(); toast('Backup restored'); location.hash = '#/'; route(); return;
   }
   let addedL = 0, newProgram = false;
@@ -1356,7 +1393,7 @@ async function importData(obj) {
   // Add new history; refresh entries that came from an earlier import (never overwrite what the user typed)
   for (const [k, e] of Object.entries(obj.logs || {})) if (!S.logs[k] || S.logs[k].imported) { if (!S.logs[k]) addedL++; S.logs[k] = e; }
   for (const [k, d] of Object.entries(obj.done || {})) if (!S.done[k]) S.done[k] = d;
-  if (newProgram) { S.settings.currentProgram = [...obj.programs].sort((a, b) => b.order - a.order)[0].id; S.settings.currentSetAt = new Date().toISOString(); }
+  if (newProgram) setCurrent([...obj.programs].sort((a, b) => b.order - a.order)[0].id);
   save();
   const one = obj.programs.length === 1 ? styleOf(prog(obj.programs[0].id)) : null;
   toast(`Imported ${obj.programs.length} program${obj.programs.length > 1 ? 's' : ''}${addedL ? ` and ${addedL} history entries` : ''}${one ? `. Looks like ${one.label}` : ''}`);
@@ -1451,7 +1488,8 @@ document.addEventListener('click', async ev => {
     case 'pick-timer-sound': pickTimerSound(); break;
     case 'log-bw': logBodyweight(); break;
     case 'del-bw': if (await askUser('Delete this weight entry?', { ok: 'Delete', danger: true })) { S.bodyweight = S.bodyweight.filter(b => b.date !== t.dataset.date); save(); renderAccount(); } break;
-    case 'set-current': S.settings.currentProgram = t.dataset.id; S.settings.currentSetAt = new Date().toISOString(); save(); renderAccount(); break;
+    case 'set-current': setCurrent(t.dataset.id); save(); renderAccount(); break;
+    case 'view-current': S.settings.currentProgram = t.dataset.id; save(); renderHome(); break;
     case 'del-program': deleteProgram(t.dataset.id); break;
     case 'style-info': openStyleInfo(t.dataset.id); break;
     case 'export': exportBackup(); break;
@@ -1473,14 +1511,14 @@ function openProgramPicker() {
       const wd = programWeeksDone(x), total = x.weeks || 5, on = x.id === cur.id;
       return `<button class="pick-item ${on ? 'on' : ''}" data-pick="${esc(x.id)}">
         <div class="ring sm">${ring(wd / total, 36, 4)}</div>
-        <div class="grow"><div style="font-weight:650">${esc(x.name)}</div>
+        <div class="grow"><div style="font-weight:650">${esc(x.name)}${isCurrent(x.id) ? ' <span class="pill good">Current</span>' : ''}</div>
           <div class="muted small">${esc(styleOf(x).short)} · ${wd === total ? 'Completed' : `${wd} of ${total} weeks done`}${x.variants.length > 1 ? ' · adjusted plan' : ''}${x.from ? ' · from ' + esc(firstName(x.from.name) || 'trainer') : ''}</div></div>
         ${on ? `<span class="pick-check">${ICON_CHECK}</span>` : ''}
       </button>`;
     }).join('')}</div>
     <div class="grid2" style="margin-top:14px"><button class="btn secondary" data-close data-act="new-program">+ Create program</button><button class="btn secondary" data-close data-act="edit-program" data-id="${esc(cur.id)}">Edit ${esc(cur.name)}</button></div>`);
   document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
-    S.settings.currentProgram = b.dataset.pick; S.settings.currentSetAt = new Date().toISOString(); save(); close(); renderHome(); window.scrollTo(0, 0);
+    setCurrent(b.dataset.pick); save(); close(); renderHome(); window.scrollTo(0, 0);
   }));
 }
 document.addEventListener('input', ev => {
