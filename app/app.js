@@ -26,7 +26,7 @@ function toast(msg) {
 // =====================================================================================
 function blank() {
   return {
-    programs: [], logs: {}, done: {}, weekNotes: {},
+    programs: [], logs: {}, done: {}, weekNotes: {}, skipped: {},
     profile: { name: '', dob: '', sex: '', heightCm: '', goal: '', experience: '', trainer: '', daysPerWeek: '', injuries: '', unit: 'kg' },
     bodyweight: [],
     settings: { currentProgram: null, weekByProgram: {}, lastBackup: null },
@@ -37,7 +37,7 @@ function normalize(s) {
   const b = blank();
   s = s || {};
   return { ...b, ...s, profile: { ...b.profile, ...(s.profile || {}) }, settings: { ...b.settings, ...(s.settings || {}) },
-    done: s.done || {}, logs: s.logs || {}, weekNotes: s.weekNotes || {}, programs: s.programs || [], bodyweight: s.bodyweight || [] };
+    done: s.done || {}, logs: s.logs || {}, weekNotes: s.weekNotes || {}, skipped: s.skipped || {}, programs: s.programs || [], bodyweight: s.bodyweight || [] };
 }
 let S = blank();
 const sync = { status: 'synced', timer: null, retry: null };
@@ -232,10 +232,13 @@ function currentWeek(p) {
   return p.weeks || 5;
 }
 const isDayDone = (pid, week, did) => !!S.done[dayKey(pid, week, did)];
+// skipped on purpose, with a reason the trainer can see: { reason, note, at }. Done wins over skipped.
+const skipOf = (pid, week, did) => { const k = dayKey(pid, week, did); return !S.done[k] && (S.skipped || {})[k] || null; };
+const isDaySettled = (pid, week, did) => isDayDone(pid, week, did) || !!skipOf(pid, week, did);
 function weekStatus(p, week) {
   const req = daysFor(p, week);
-  const n = req.filter(d => isDayDone(p.id, week, d.id)).length;
-  return { done: n, total: req.length, complete: req.length > 0 && n === req.length };
+  const n = req.filter(d => isDayDone(p.id, week, d.id)).length, sk = req.filter(d => skipOf(p.id, week, d.id)).length;
+  return { done: n, skipped: sk, total: req.length, complete: req.length > 0 && n + sk === req.length };
 }
 const weekDone = (p, week) => weekStatus(p, week).complete;
 // Training style: the user's choice if they set one, otherwise the rule-based prediction (trainstyle.js)
@@ -831,6 +834,7 @@ function ring(frac, size = 64, stroke = 7) {
 
 function renderHome() {
   setTab('home');
+  if (!programs().length) return renderEmpty();  // e.g. a link to a workout that isn't in this account
   const p = currentProgram();
   const week = currentWeek(p);
   const v = variantFor(p, week);
@@ -840,7 +844,7 @@ function renderHome() {
   const first = (S.profile.name || '').split(' ')[0];
   const hr = new Date().getHours(), hello = hr < 5 ? 'Good evening' : hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
   const pr = programProgress(p), weeks = p.weeks || 5;
-  const next = v.days.find(d => !isDayDone(p.id, week, d.id));
+  const next = v.days.find(d => !isDaySettled(p.id, week, d.id));
   const sched = schedOf(p);
   view.innerHTML = `
     <div class="home-date">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
@@ -854,9 +858,9 @@ function renderHome() {
         ${pr.lastWeek ? '<span class="pill good">Last week</span>' : pr.ended ? '<span class="pill neutral">Finished</span>' : ''}
       </div>
       <div class="hero-num">
-        <div><div class="big">${pr.pct}<small>%</small></div><div class="cap">${pr.done} of ${pr.total} workouts done${wd ? ` · ${wd} week${wd === 1 ? '' : 's'} complete` : ''}</div></div>
+        <div><div class="big">${pr.pct}<small>%</small></div><div class="cap">${pr.done} of ${pr.total} workouts done${pr.skipped ? ` · ${pr.skipped} skipped` : ''}${wd ? ` · ${wd} week${wd === 1 ? '' : 's'} complete` : ''}</div></div>
       </div>
-      <div class="seg" role="img" aria-label="${wd} of ${weeks} weeks complete">${Array.from({ length: weeks }, (_, i) => { const st = weekStatus(p, i + 1); return `<i class="${st.complete ? 'on' : st.done ? 'part' : ''}"></i>`; }).join('')}</div>
+      <div class="seg" role="img" aria-label="${wd} of ${weeks} weeks complete">${Array.from({ length: weeks }, (_, i) => { const st = weekStatus(p, i + 1); return `<i class="${st.complete ? 'on' : st.done + st.skipped ? 'part' : ''}"></i>`; }).join('')}</div>
       <div class="hero-foot">
         ${styleChips(p)}
         ${sched ? `<span class="muted">${esc(fmtRange(sched.start, sched.end))} · <button class="link-btn tiny" data-sact="my-dates" data-pid="${esc(p.id)}">Change dates</button></span>`
@@ -875,22 +879,22 @@ function renderHome() {
         const st = weekStatus(p, w);
         return `<button data-act="pick-week" data-week="${w}" class="${w === week ? 'on' : ''} ${st.complete ? 'complete' : ''}">
           <span>W${w}</span>
-          ${st.complete ? '<small>Done</small>' : `<span class="dots">${Array.from({ length: st.total }, (_, i) => `<i class="${i < st.done ? 'on' : ''}"></i>`).join('')}</span>`}
+          ${st.complete ? '<small>Done</small>' : `<span class="dots">${Array.from({ length: st.total }, (_, i) => `<i class="${i < st.done ? 'on' : i < st.done + st.skipped ? 'skip' : ''}"></i>`).join('')}</span>`}
         </button>`;
       }).join('')}
     </div>
-    ${ws.complete ? `<div class="celebrate"><div class="celebrate-ic">${icon('trophy', 24)}</div><div class="grow"><b>Week ${week} complete!</b><div class="small muted">All ${ws.total} workouts done.</div></div>
+    ${ws.complete ? `<div class="celebrate"><div class="celebrate-ic">${icon('trophy', 24)}</div><div class="grow"><b>Week ${week} complete!</b><div class="small muted">${ws.skipped ? `${ws.done} done, ${ws.skipped} skipped.` : `All ${ws.total} workouts done.`}</div></div>
       ${week < (p.weeks || 5) ? `<button class="chip on" data-act="pick-week" data-week="${week + 1}">Week ${week + 1} ›</button>` : ''}</div>` : ''}
     <div class="section"><span class="eyebrow">Week ${week} · Workouts</span><button class="link-btn small" data-act="trainer-export" data-pid="${esc(p.id)}" data-week="${week}">Export week</button></div>
     ${v.days.map(d => {
       const total = d.exercises.length;
       const logged = d.exercises.filter(x => entryHasData(S.logs[logKey(p.id, week, d.id, x.id)])).length;
-      const done = isDayDone(p.id, week, d.id);
-      return `<div class="card day-card ${done ? 'is-done' : ''}">
+      const done = isDayDone(p.id, week, d.id), sk = skipOf(p.id, week, d.id);
+      return `<div class="card day-card ${done ? 'is-done' : ''} ${sk ? 'is-skipped' : ''}">
         <button class="check ${done ? 'on' : ''}" data-act="toggle-day" data-day="${esc(d.id)}" aria-label="Mark ${esc(d.name)} done">${ICON_CHECK}</button>
         <a class="meta" href="#/day/${p.id}/${week}/${d.id}">
           <h3>${esc(d.name)}${d.title ? ` <span class="muted" style="font-weight:500">· ${esc(d.title)}</span>` : ''}</h3>
-          <div class="muted small">${total} exercises${d.kind === 'circuit' && d.rounds ? ' · ' + esc(d.rounds) : ''}${logged ? ` · <span style="color:var(--info)">${logged} logged</span>` : ''}</div>
+          <div class="muted small">${sk ? `<span class="skip-tag">Skipped · ${esc(reasonLabel(sk))}</span>` : `${total} exercises`}${d.kind === 'circuit' && d.rounds && !sk ? ' · ' + esc(d.rounds) : ''}${logged ? ` · <span style="color:var(--info)">${logged} logged</span>` : ''}</div>
         </a>
         <a class="chev" href="#/day/${p.id}/${week}/${d.id}" aria-label="Open ${esc(d.name)}" tabindex="-1">${ICON_CHEV}</a>
       </div>`;
@@ -903,7 +907,7 @@ function toggleDay(pid, week, did, forceOn) {
   const p = prog(pid);
   const before = weekDone(p, week);
   const on = forceOn != null ? forceOn : !S.done[k];
-  if (on) S.done[k] = today(); else delete S.done[k];
+  if (on) { S.done[k] = today(); if (S.skipped) delete S.skipped[k]; } else delete S.done[k];
   save();
   const after = weekDone(p, week);
   if (p.kind === 'single') { if (on) toast('Session marked as done'); }
@@ -936,7 +940,10 @@ function renderDay(pid, week, did) {
       <span class="day-tip-ico">${icon(st.icon, 20)}</span><span class="grow"><span class="eyebrow">${esc(st.short)} coaching</span><span class="day-tip-text">${esc(tip)}</span></span></button>` : ''; })()}
     ${[...day.exercises, ...extras].map(ex => exCard(p, week, day, ex)).join('')}
     <button class="btn secondary" data-act="add-extra">+ Add an exercise (not in plan)</button>
-    <div class="day-footer">
+    ${(() => { const sk = !single && skipOf(pid, week, did); return sk ? `<div class="card skip-card"><div class="grow"><b>Skipped</b><div class="muted small">${esc(reasonLabel(sk))}${p.from ? ` · ${esc(firstName(p.from.name) || 'your trainer')} can see this` : ''}</div></div>
+      <button class="chip" data-act="day-unskip">Undo skip</button></div>` : ''; })()}
+    <div class="day-footer ${single || done ? '' : 'two'}">
+      ${single || done ? '' : `<button class="btn secondary skip-btn" data-act="day-skip">${skipOf(pid, week, did) ? 'Change reason' : 'Skip'}</button>`}
       <button class="btn ${done ? 'done' : ''}" data-act="day-done">${done ? 'Workout completed. Tap to undo' : 'Mark workout as done'}</button>
     </div>`;
 }
@@ -1480,6 +1487,12 @@ document.addEventListener('click', async ev => {
     case 'pick-week': { const p = currentProgram(); S.settings.weekByProgram[p.id] = +t.dataset.week; save(); renderHome(); window.scrollTo(0, 0); break; }
     case 'toggle-day': {
       const p = currentProgram(); toggleDay(p.id, currentWeek(p), t.dataset.day); renderHome(); break;
+    }
+    case 'day-skip': case 'day-unskip': {
+      const [, pid, week, did] = location.hash.replace(/^#\/?/, '').split('/');
+      if (act === 'day-unskip') { delete S.skipped[dayKey(decodeURIComponent(pid), +week, did)]; save(); toast('Skip removed'); renderDay(decodeURIComponent(pid), +week, did); }
+      else skipWorkout(decodeURIComponent(pid), +week, did);
+      break;
     }
     case 'day-done': {
       const [, pid, week, did] = location.hash.replace(/^#\/?/, '').split('/');

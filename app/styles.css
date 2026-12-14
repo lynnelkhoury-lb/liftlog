@@ -693,3 +693,18 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .brand-mark svg { width: 48px; height: 48px; }
 .rp-logo { background: none; color: var(--accent); width: 44px; height: 44px; }
 .rp-logo svg { width: 44px; height: 44px; }
+/* ---------- skipped workouts ---------- */
+.day-footer.two { display: grid; grid-template-columns: minmax(96px, 1fr) 2.4fr; gap: 10px; }
+.day-footer .skip-btn { background: var(--surface-2); color: var(--text); box-shadow: 0 0 0 1px var(--border-strong) inset; }
+.skip-card { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.skip-card b { color: var(--warn); }
+.skip-tag { color: var(--warn); font-weight: 600; }
+.day-card.is-skipped h3 { color: var(--muted); }
+.day-card.is-skipped .check { opacity: .5; }
+.dots i.skip { background: var(--warn); }
+.weeks button.on .dots i.skip { background: #8a4b00; }
+.seg i.part { background: rgba(212, 242, 90, .45); }
+.wk-row { flex-wrap: wrap; }
+.wk-skips { flex-basis: 100%; display: flex; flex-direction: column; gap: 2px; padding-left: 2px; font-size: 13px; color: var(--muted); }
+.wk-skips b { color: var(--warn); font-weight: 600; }
+.rp-skip { color: #a65400; font-weight: 600; font-size: 11px; }

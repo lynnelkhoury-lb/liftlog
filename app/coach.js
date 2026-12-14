@@ -585,7 +585,8 @@ function weekByWeekCard(p, uid) {
       <div class="wk-n"><b>Week ${r.w}</b><small>${r.range ? esc(fmtRange(r.range.from, r.range.to)) : ''}</small></div>
       <div class="wk-done num">${r.done}/${r.total}</div>
       <div class="wk-what grow">${r.state === 'current' ? '<span class="pill neutral">This week</span>' : r.state === 'future' ? '<span class="faint small">Upcoming</span>'
-        : r.missed ? `<span class="bad-text small"><b>${r.missed} missed</b>${r.note ? ` · ${esc(reasonLabel(r.note))}` : ' · no reason given'}</span>` : r.complete ? '<span class="good-text small">All done</span>' : '<span class="faint small">–</span>'}</div>
+        : r.missed ? `<span class="bad-text small"><b>${r.missed} missed</b>${r.note ? ` · ${esc(reasonLabel(r.note))}` : ' · no reason given'}</span>` : r.complete ? `<span class="good-text small">${r.skipped ? 'Done' : 'All done'}</span>` : '<span class="faint small">–</span>'}</div>
+      ${r.skips.length ? `<div class="wk-skips">${r.skips.map(x => `<span><b>Skipped ${esc(x.day.name)}</b> · ${esc(reasonLabel(x.s))}</span>`).join('')}</div>` : ''}
     </div>`).join('')}</div>`;
 }
 async function trainerProgramDates(uid, pid) {

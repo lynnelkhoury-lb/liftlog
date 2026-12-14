@@ -25,7 +25,8 @@ function collectExport(scope, pid, week, did) {
       });
       const done = S.done[dayKey(p.id, w, day.id)] || '';
       const doneDate = /^\d{4}-\d\d-\d\d$/.test(done) ? done : '';
-      if (onlyDid || done || rows.some(r => r.e)) days.push({ day, done, doneDate, rows });
+      const skip = p.kind === 'single' ? null : skipOf(p.id, w, day.id), skipText = skip ? 'Skipped · ' + reasonLabel(skip) : '';
+      if (onlyDid || done || skip || rows.some(r => r.e)) days.push({ day, done, doneDate, skipText, rows });
     }
     if (days.length) {
       const sess = p.kind === 'single' ? (p.sessions || []).find(s => s.n == w) : null;
@@ -60,8 +61,8 @@ function summaryMatrix(data) {
   return [...byProg.values()].map(({ p, groups }) => {
     const weeks = data.scope === 'week' || data.scope === 'day' ? groups.map(g => g.week) : exportPeriods(p);
     const cols = weeks.map(w => {
-      const days = daysFor(p, w), done = days.filter(d => S.done[dayKey(p.id, w, d.id)]).length;
-      return { week: w, label: p.kind === 'single' ? `S${w}` : `Wk ${w}`, done, total: days.length };
+      const days = daysFor(p, w), done = days.filter(d => S.done[dayKey(p.id, w, d.id)]).length, skipped = p.kind === 'single' ? 0 : days.filter(d => skipOf(p.id, w, d.id)).length;
+      return { week: w, label: p.kind === 'single' ? `S${w}` : `Wk ${w}`, done, skipped, total: days.length };
     });
     const rows = [], idx = new Map();
     const rowFor = (day, ex) => {
@@ -94,7 +95,7 @@ function summaryText(data) {
     // text: stop at the latest week with anything logged or done
     const last = Math.max(0, ...m.cols.map((c, i) => c.done || m.rows.some(r => r.cells[c.week]) ? i + 1 : 0));
     const cols = m.cols.slice(0, last || 1);
-    out.push('Workouts done: ' + cols.map(c => `${c.label} ${c.done}/${c.total}`).join(' · '), '');
+    out.push('Workouts done: ' + cols.map(c => `${c.label} ${c.done}/${c.total}${c.skipped ? ` +${c.skipped} skipped` : ''}`).join(' · '), '');
     let day = null;
     m.rows.forEach(r => {
       if (r.day !== day) { day = r.day; out.push(day); }
@@ -112,7 +113,7 @@ function summaryCSV(data) {
   summaryMatrix(data).forEach((m, i) => {
     if (i) out.push([]);
     out.push(['Program', 'Workout', 'Exercise', 'Plan', ...m.cols.map(c => c.label), 'Change']);
-    out.push([m.p.name, 'Workouts done', '', '', ...m.cols.map(c => `${c.done}/${c.total}`), '']);
+    out.push([m.p.name, 'Workouts done', '', '', ...m.cols.map(c => `${c.done}/${c.total}${c.skipped ? ` +${c.skipped} skipped` : ''}`), '']);
     m.rows.forEach(r => out.push([m.p.name, r.day, r.name, r.plan, ...m.cols.map(c => r.cells[c.week] ? r.cells[c.week].text || 'done' : ''), r.change]));
   });
   return '\ufeff' + out.map(r => r.map(q).join(',')).join('\r\n');
@@ -130,7 +131,7 @@ function summaryHTML(data) {
       let day = null;
       return `<section class="rp-group"><h2>${esc(m.p.name)}</h2><div class="rp-meta">${esc(styleOf(m.p).label)}${m.p.rules ? ' · ' + esc(m.p.rules) : ''}</div>
       <div class="rp-scroll"><table class="rp-matrix"><thead><tr><th>Exercise</th><th>Plan</th>${m.cols.map(c => `<th>${esc(c.label)}</th>`).join('')}<th>Change</th></tr></thead><tbody>
-        <tr class="rp-done"><td>Workouts done</td><td></td>${m.cols.map(c => `<td class="${c.done === c.total ? 'rp-ok' : c.done ? '' : 'rp-no'}">${c.done}/${c.total}</td>`).join('')}<td></td></tr>
+        <tr class="rp-done"><td>Workouts done</td><td></td>${m.cols.map(c => `<td class="${c.done + c.skipped === c.total ? 'rp-ok' : c.done ? '' : 'rp-no'}">${c.done}/${c.total}${c.skipped ? `<br><span class="rp-skip">${c.skipped} skipped</span>` : ''}</td>`).join('')}<td></td></tr>
         ${m.rows.map(r => {
           const head = r.day !== day ? (day = r.day, `<tr class="rp-day"><td colspan="${m.cols.length + 3}"><span>${esc(r.day)}</span></td></tr>`) : '';
           return head + `<tr><td><b>${esc(r.name)}</b></td><td class="rp-plan">${esc(r.plan)}</td>${m.cols.map(c => { const x = r.cells[c.week];
@@ -170,7 +171,7 @@ function exportText(data) {
   data.groups.forEach(g => {
     out.push(`${g.label.toUpperCase()}`);
     g.days.forEach(d => {
-      out.push(`${g.p.kind === 'single' ? 'Workout' : d.day.name}${d.day.title ? ' · ' + d.day.title : ''}${d.done ? ` (done${d.doneDate ? ' ' + d.doneDate : ''})` : ' (not marked done)'}`);
+      out.push(`${g.p.kind === 'single' ? 'Workout' : d.day.name}${d.day.title ? ' · ' + d.day.title : ''}${d.done ? ` (done${d.doneDate ? ' ' + d.doneDate : ''})` : d.skipText ? ` (${d.skipText})` : ' (not marked done)'}`);
       d.rows.forEach(r => {
         if (!r.e) { out.push(`• ${r.ex.name}: not logged`); return; }
         const extra = [r.change && r.change !== 'same' ? r.change : '', r.pr ? 'PR' : ''].filter(Boolean).join(', ');
@@ -188,7 +189,7 @@ function exportCSV(data) {
   const q = v => { v = v == null ? '' : String(v); return /[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   const rows = [['Program', 'Week / session', 'Workout', 'Done on', 'Exercise', 'Planned', 'Set', 'Weight', 'Unit', 'Reps / time', 'Change vs last', 'PR', 'Notes']];
   data.groups.forEach(g => g.days.forEach(d => d.rows.forEach(r => {
-    const base = [g.p.name, periodLabel(g.p.id, g.week), g.p.kind === 'single' ? 'Workout' : `${d.day.name}${d.day.title ? ' · ' + d.day.title : ''}`, d.done ? d.doneDate || 'yes' : '', r.ex.name, r.planned];
+    const base = [g.p.name, periodLabel(g.p.id, g.week), g.p.kind === 'single' ? 'Workout' : `${d.day.name}${d.day.title ? ' · ' + d.day.title : ''}`, d.done ? d.doneDate || 'yes' : d.skipText, r.ex.name, r.planned];
     const sets = r.e ? (r.e.sets || []).filter(s => (s.w !== '' && s.w != null) || (s.r !== '' && s.r != null)) : [];
     if (!sets.length) rows.push([...base, '', '', '', '', r.change, r.pr ? 'yes' : '', r.e ? r.e.note || '' : 'not logged']);
     sets.forEach((s, i) => rows.push([...base, i + 1, s.w, s.w !== '' ? (r.e.unit || 'kg') + (r.e.each ? ' each' : '') : '', s.r, i === 0 ? r.change : '', i === 0 && r.pr ? 'yes' : '', i === 0 ? r.e.note || '' : '']));
@@ -203,7 +204,7 @@ function reportHTML(data) {
     ${data.groups.map(g => { const st = styleOf(g.p);
       return `<section class="rp-group"><h2>${esc(g.label)}</h2><div class="rp-meta">${esc(st.label)}${g.p.rules ? ' · ' + esc(g.p.rules) : ''}</div>
       ${g.days.map(d => `<h3>${esc(g.p.kind === 'single' ? 'Workout' : d.day.name)}${d.day.title ? ` · ${esc(d.day.title)}` : ''}
-        <span class="${d.done ? 'rp-ok' : 'rp-no'}">${d.done ? `Done${d.doneDate ? ' ' + esc(d.doneDate) : ''}` : 'not marked done'}</span></h3>
+        <span class="${d.done ? 'rp-ok' : d.skipText ? 'rp-skip' : 'rp-no'}">${d.done ? `Done${d.doneDate ? ' ' + esc(d.doneDate) : ''}` : d.skipText ? esc(d.skipText) : 'not marked done'}</span></h3>
         <table><thead><tr><th>Exercise</th><th>Plan</th><th>Logged</th><th>vs last</th><th>Notes</th></tr></thead><tbody>
         ${d.rows.map(r => `<tr class="${r.e ? '' : 'rp-miss'}"><td><b>${esc(r.ex.name)}</b>${r.ex.extra ? ' <i>(extra)</i>' : ''}</td><td>${esc(r.planned)}</td>
           <td>${r.e ? esc(loggedText(r.e)) : '—'}</td><td>${esc(r.change)}${r.pr ? ' <b class="rp-pr">PR</b>' : ''}</td><td>${r.e ? esc(r.e.note || '') : ''}</td></tr>`).join('')}
@@ -262,7 +263,7 @@ function reportPDF(data) {
       doc.ensure(60); doc.gap(8);
       const head = `${g.p.kind === 'single' ? 'Workout' : d.day.name}${d.day.title ? ' · ' + d.day.title : ''}`;
       doc.para(head, { size: 10.5, bold: true });
-      doc.text(doc.M + PDFW.width(head, 10.5, true) + 10, doc.y - 10.5 * 0.28, d.done ? `Done${d.doneDate ? ' ' + d.doneDate : ''}` : 'not marked done', { size: 8, bold: true, color: d.done ? '#1d7a4f' : '#9a9ea5' });
+      doc.text(doc.M + PDFW.width(head, 10.5, true) + 10, doc.y - 10.5 * 0.28, d.done ? `Done${d.doneDate ? ' ' + d.doneDate : ''}` : d.skipText || 'not marked done', { size: 8, bold: true, color: d.done ? '#1d7a4f' : d.skipText ? '#a65400' : '#9a9ea5' });
       doc.gap(4);
       doc.table([{ title: 'Exercise', w: 0.27 }, { title: 'Plan', w: 0.2 }, { title: 'Logged', w: 0.25 }, { title: 'vs last', w: 0.11 }, { title: 'Notes', w: 0.17 }],
         d.rows.map(r => ({ muted: !r.e, cells: [{ text: r.ex.name + (r.ex.extra ? ' (extra)' : ''), bold: true, color: r.e ? null : '#9a9ea5' }, r.planned, r.e ? loggedText(r.e) : '—',
@@ -289,7 +290,7 @@ function summaryPDF(data) {
     doc.gap(4);
     const n = m.cols.length, wk = Math.min(0.11, 0.56 / Math.max(n, 1)), rest = 1 - wk * n - 0.09;
     const cols = [{ title: 'Exercise', w: rest * 0.62 }, { title: 'Plan', w: rest * 0.38 }, ...m.cols.map(c => ({ title: c.label, w: wk, align: 'center' })), { title: 'Change', w: 0.09, align: 'center' }];
-    const rows = [{ muted: true, cells: ['Workouts done', '', ...m.cols.map(c => ({ text: `${c.done}/${c.total}`, bold: c.done === c.total, color: c.done === c.total ? '#1d7a4f' : '#6b6f76' })), ''] }];
+    const rows = [{ muted: true, cells: ['Workouts done', '', ...m.cols.map(c => ({ text: `${c.done}/${c.total}${c.skipped ? ` (${c.skipped} skip)` : ''}`, bold: c.done + c.skipped === c.total, color: c.done + c.skipped === c.total ? '#1d7a4f' : '#6b6f76' })), ''] }];
     let day = null;
     m.rows.forEach(r => {
       if (r.day !== day) { day = r.day; rows.push({ band: day }); }

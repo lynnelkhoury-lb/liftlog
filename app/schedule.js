@@ -41,23 +41,24 @@ function weekReport(p) {
   return Array.from({ length: weeks }, (_, i) => {
     const w = i + 1, st = weekStatus(p, w), r = s ? weekRange(p, w) : null;
     const state = !r ? (st.complete ? 'past' : 'unknown') : r.to < t ? 'past' : r.from <= t ? 'current' : 'future';
-    const missed = state === 'past' && r ? Math.max(0, st.total - st.done) : 0;
-    return { w, ...st, range: r, state, missed, note: (S.weekNotes || {})[`${p.id}|${w}`] || null };
+    const missed = state === 'past' && r ? Math.max(0, st.total - st.done - st.skipped) : 0;  // skipped (with a reason) isn't missed
+    const skips = daysFor(p, w).map(d => ({ day: d, s: skipOf(p.id, w, d.id) })).filter(x => x.s);
+    return { w, ...st, skips, range: r, state, missed, note: (S.weekNotes || {})[`${p.id}|${w}`] || null };
   });
 }
 // How far along: week by calendar if dated, else by completed weeks
 function programProgress(p) {
   const s = schedOf(p), rows = weekReport(p);
-  const total = rows.reduce((a, r) => a + r.total, 0), done = rows.reduce((a, r) => a + Math.min(r.done, r.total), 0);
+  const total = rows.reduce((a, r) => a + r.total, 0), done = rows.reduce((a, r) => a + Math.min(r.done, r.total), 0), skipped = rows.reduce((a, r) => a + r.skipped, 0);
   const weeks = p.weeks || 5;
   let week = s ? weekByDate(p) : null;
-  if (week == null) { week = 1; for (const r of rows) if (r.done > 0) week = r.w; if (rows[week - 1] && rows[week - 1].complete && week < weeks) week++; }
+  if (week == null) { week = 1; for (const r of rows) if (r.done + r.skipped > 0) week = r.w; if (rows[week - 1] && rows[week - 1].complete && week < weeks) week++; }
   const ended = s ? week > weeks : rows.every(r => r.complete);
   const lastWeek = !ended && (s ? week === weeks : week === weeks);
   const daysLeft = s ? daysBetween(todayLocal(), s.end) : null;
   const missed = rows.reduce((a, r) => a + r.missed, 0), unexplained = rows.filter(r => r.missed && !r.note).length;
   const lastPast = [...rows].reverse().find(r => r.state === 'past') || null;
-  return { sched: s, rows, total, done, pct: total ? Math.round(done / total * 100) : 0, week: Math.min(Math.max(week, 0), weeks + 1), weeks,
+  return { sched: s, rows, total, done, skipped, pct: total ? Math.round(Math.min(done + skipped, total) / total * 100) : 0, week: Math.min(Math.max(week, 0), weeks + 1), weeks,
     ended, lastWeek, daysLeft, missed, unexplained, lastPast, notStarted: s ? week === 0 : false };
 }
 function progressLine(pr) {
@@ -101,6 +102,30 @@ function myProgramDates(pid) {  // client, own app
     delete S.settings.weekByProgram[p.id];  // let the Workout tab follow the calendar
     save(); toast(sched ? `Dates saved: ${fmtRange(sched.start, sched.end)}` : 'Dates removed'); route();
   });
+}
+
+// ---------- client: skip a workout on purpose, with a reason (shown to the trainer)
+function skipWorkout(pid, w, did) {
+  const p = prog(pid), d = p && daysFor(p, w).find(x => x.id === did); if (!d) return;
+  const cur = skipOf(pid, w, did) || {};
+  const close = sheet(`<h2 style="margin-bottom:4px">Skip ${esc(d.name)}?</h2>
+    <div class="muted small" style="margin-bottom:14px">It won't count as missed, and week ${w} can still be completed.${p.from ? ` ${esc(firstName(p.from.name) || 'Your trainer')} will see the reason.` : ''}</div>
+    <form><div class="chips-wrap" role="radiogroup" aria-label="Reason" style="margin-bottom:14px">${MISS_REASONS.map(([k, l]) => `<button type="button" class="chip ${cur.reason === k ? 'on' : ''}" role="radio" aria-checked="${cur.reason === k}" data-skip-r="${k}">${l}</button>`).join('')}</div>
+      <label class="field"><span>Note <span class="faint">(optional, required for Other)</span></span><input name="note" maxlength="140" value="${esc(cur.note || '')}" placeholder="e.g. knee sore, swapped for a run"></label>
+      <div class="notice err" id="skipErr" hidden>Pick a reason first</div>
+      <button class="btn" type="submit">Skip workout</button></form>`, f => {
+    const r = document.querySelector('[data-skip-r].on'), err = document.getElementById('skipErr');
+    if (!r || (r.dataset.skipR === 'other' && !f.note.trim())) { err.textContent = r ? 'Add a few words for Other' : 'Pick a reason first'; err.hidden = false; return false; }
+    const before = weekDone(p, w);
+    S.skipped[dayKey(pid, w, did)] = { reason: r.dataset.skipR, note: f.note.trim(), at: new Date().toISOString() };
+    save();
+    toast(!before && weekDone(p, w) ? `Skipped. Week ${w} complete` : 'Workout skipped');
+    location.hash = '#/';
+  });
+  document.querySelectorAll('[data-skip-r]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-skip-r]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
+    document.getElementById('skipErr').hidden = true;
+  }));
 }
 
 // ---------- client: "you missed workouts last week, what happened?"

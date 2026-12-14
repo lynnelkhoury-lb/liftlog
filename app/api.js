@@ -109,9 +109,9 @@ const Backend = (() => {
       const { programOrder = [], logs: looseLogs = {}, done: looseDone = {}, ...rest } = (urows[0] && urows[0].data) || {};
       const pos = id => { const i = programOrder.indexOf(id); return i < 0 ? 1e9 : i; };
       const programs = prows.map(r => r.data).sort((a, b) => pos(a.id) - pos(b.id));
-      const { weekNotes: looseNotes = {}, ...rest2 } = rest;
-      const state = { ...rest2, programs, logs: { ...looseLogs }, done: { ...looseDone }, weekNotes: { ...looseNotes } };
-      for (const r of lrows) { Object.assign(state.logs, r.data.logs || {}); Object.assign(state.done, r.data.done || {}); Object.assign(state.weekNotes, r.data.weekNotes || {}); }
+      const { weekNotes: looseNotes = {}, skipped: looseSkips = {}, ...rest2 } = rest;
+      const state = { ...rest2, programs, logs: { ...looseLogs }, done: { ...looseDone }, weekNotes: { ...looseNotes }, skipped: { ...looseSkips } };
+      for (const r of lrows) { Object.assign(state.logs, r.data.logs || {}); Object.assign(state.done, r.data.done || {}); Object.assign(state.weekNotes, r.data.weekNotes || {}); Object.assign(state.skipped, r.data.skipped || {}); }
       const times = [...urows, ...prows, ...lrows].map(r => new Date(r.updated_at).toISOString()).sort();
       writeSnap(hashes(await splitState(state)));
       return { data: state, updatedAt: times[times.length - 1] || null };
@@ -190,7 +190,7 @@ const Backend = (() => {
       const { programOrder = [], logs: looseLogs = {}, done: looseDone = {}, ...rest } = (urows[0] && urows[0].data) || {};
       const pos = id => { const i = programOrder.indexOf(id); return i < 0 ? 1e9 : i; };
       const programs = prows.map(r => r.data).sort((a, b) => pos(a.id) - pos(b.id));
-      const state = { ...(shared ? rest : {}), programs, logs: { ...looseLogs }, done: { ...looseDone }, weekNotes: {} };
+      const state = { ...(shared ? rest : {}), programs, logs: { ...looseLogs }, done: { ...looseDone }, weekNotes: {}, skipped: {} };
       // rows: { source: 'self' | <my id> | 'legacy', program, set_at } (older function versions: no source / plain text)
       const rows = Array.isArray(current) ? current : typeof current === 'string' ? [{ program: current }] : [];
       const settings = state.settings = { ...(state.settings || {}) };
@@ -199,7 +199,7 @@ const Backend = (() => {
         if (!r.source || r.source === 'legacy') { settings.currentProgram = r.program; settings.currentSetAt = r.set_at || ''; }
         else (settings.currentBySource = { ...(settings.currentBySource || {}) })[r.source] = { pid: r.program, at: r.set_at || '' };
       }
-      for (const r of lrows) { Object.assign(state.logs, r.data.logs || {}); Object.assign(state.done, r.data.done || {}); Object.assign(state.weekNotes, r.data.weekNotes || {}); }
+      for (const r of lrows) { Object.assign(state.logs, r.data.logs || {}); Object.assign(state.done, r.data.done || {}); Object.assign(state.weekNotes, r.data.weekNotes || {}); Object.assign(state.skipped, r.data.skipped || {}); }
       const times = [...urows, ...prows, ...lrows].map(r => r.updated_at).sort();
       return { state, shared, updatedAt: times[times.length - 1] || null };
     },
@@ -252,14 +252,15 @@ const Backend = (() => {
     return uuidMemo[k];
   }
   async function splitState(state) {
-    const { programs = [], logs = {}, done = {}, weekNotes = {}, updatedAt, ...rest } = state;
+    const { programs = [], logs = {}, done = {}, weekNotes = {}, skipped = {}, updatedAt, ...rest } = state;
     const pids = new Set(programs.map(p => p.id));
     const per = {}, loose = { logs: {}, done: {} };
     const box = pid => (pids.has(pid) ? (per[pid] = per[pid] || { logs: {}, done: {} }) : loose);
     for (const k in logs) box(k.split('|')[0]).logs[k] = logs[k];
     for (const k in done) box(k.split('|')[0]).done[k] = done[k];
     for (const k in weekNotes) { const b = box(k.split('|')[0]); (b.weekNotes = b.weekNotes || {})[k] = weekNotes[k]; }  // why a week's workouts were missed
-    const out = { u: { ...rest, programOrder: programs.map(p => p.id), logs: loose.logs, done: loose.done, ...(loose.weekNotes ? { weekNotes: loose.weekNotes } : {}) }, programs: [], logs: [] };
+    for (const k in skipped) { const b = box(k.split('|')[0]); (b.skipped = b.skipped || {})[k] = skipped[k]; }  // skipped workouts and why
+    const out = { u: { ...rest, programOrder: programs.map(p => p.id), logs: loose.logs, done: loose.done, ...(loose.weekNotes ? { weekNotes: loose.weekNotes } : {}), ...(loose.skipped ? { skipped: loose.skipped } : {}) }, programs: [], logs: [] };
     for (const p of programs) {
       const id = await programUuid(p.id);
       out.programs.push({ id, data: p });
