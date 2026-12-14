@@ -324,7 +324,8 @@ function pastClientsSection() {
       return `<div class="list-item past-item"><div class="avatar" style="width:40px;height:40px;font-size:14px">${esc(initialsOf(x.name || '?'))}</div>
         <div class="grow"><div style="font-weight:600">${esc(x.name || 'A past client')}</div>
           <div class="muted small">${esc(periodText(x.periods))}</div>
-          ${progs.length ? `<div class="muted small">Programs you wrote: ${progs.map(p => esc(p.name)).join(', ')}</div>` : ''}</div></div>`; }).join('')}
+          ${progs.length ? `<div class="muted small">Programs you wrote: ${progs.map(p => esc(p.name)).join(', ')}</div>` : ''}</div>
+        <button class="chip" data-cact="invite" data-as="trainer">Invite again</button></div>`; }).join('')}
     <div class="muted small" style="padding:10px 0 12px">Their training is private now. Programs you wrote for them stay in your library: assign one to anyone from <b>Assign a program</b>.</div></div>`;
 }
 
