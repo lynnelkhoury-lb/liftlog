@@ -169,8 +169,10 @@ const Backend = (() => {
     async acceptInvite(code) { return sb('/rest/v1/rpc/accept_coach_invite', { method: 'POST', body: { code } }); },
     async pastLinks() {  // links that ended (names come from the app's own address book: profiles stay private after a link ends)
       const me = user().id;
-      const links = await sb('/rest/v1/coach_links?select=*&status=eq.ended&order=ended_at.desc');
-      return links.filter(l => l.client_id).map(l => { const role = l.trainer_id === me ? 'trainer' : 'client'; return { ...l, role, other: role === 'trainer' ? l.client_id : l.trainer_id }; });
+      const [links, names] = await Promise.all([sb('/rest/v1/coach_links?select=*&status=eq.ended&order=ended_at.desc'),
+        sb('/rest/v1/rpc/linked_names', { method: 'POST', body: {} }).catch(() => [])]);  // [] until migration 005 runs
+      const nameOf = id => ((names || []).find(n => n.id === id) || {}).display_name || '';
+      return links.filter(l => l.client_id).map(l => { const role = l.trainer_id === me ? 'trainer' : 'client', other = role === 'trainer' ? l.client_id : l.trainer_id; return { ...l, role, other, otherName: nameOf(other) }; });
     },
     async endLink(link) { await sb('/rest/v1/rpc/end_coach_link', { method: 'POST', body: { link } }); },
     async setSharing(link, share) { await sb('/rest/v1/rpc/set_link_sharing', { method: 'POST', body: { link, share } }); },

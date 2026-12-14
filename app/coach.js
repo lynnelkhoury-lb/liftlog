@@ -43,14 +43,14 @@ async function coachRefreshMe() {
 async function coachLoadLinks() {
   Coach.links = Backend.remote ? await Backend.coachLinks() : [];
   Coach.past = Backend.remote ? await Backend.pastLinks().catch(() => []) : [];
-  rememberPeople(Coach.links);
+  rememberPeople([...Coach.links, ...Coach.past]);
   return Coach.links;
 }
 // History: names of people I've worked with, kept in my own data (their profile is private once a link ends)
 function rememberPeople(links) {
   if (typeof VIEWING !== 'undefined' && VIEWING) return;
   const book = S.settings.people = S.settings.people || {}; let changed = false;
-  for (const l of links) if (l.status === 'active' && l.other && l.otherName && book[l.other] !== l.otherName) { book[l.other] = l.otherName; changed = true; }
+  for (const l of links) if (l.status !== 'pending' && l.other && l.otherName && book[l.other] !== l.otherName) { book[l.other] = l.otherName; changed = true; }
   if (changed) save();
 }
 const personName = uid => (S.settings.people || {})[uid] || '';
@@ -61,7 +61,7 @@ function pastPeople(role) {
   const by = {};
   for (const l of Coach.past || []) {
     if (l.role !== role || now.has(l.other)) continue;
-    (by[l.other] = by[l.other] || { uid: l.other, name: personName(l.other), periods: [] }).periods.push({ from: l.accepted_at || l.created_at, to: l.ended_at });
+    (by[l.other] = by[l.other] || { uid: l.other, name: l.otherName || personName(l.other), periods: [] }).periods.push({ from: l.accepted_at || l.created_at, to: l.ended_at });
   }
   return Object.values(by).sort((a, b) => String(b.periods[0].to).localeCompare(String(a.periods[0].to)));
 }
