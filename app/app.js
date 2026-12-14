@@ -78,8 +78,9 @@ document.addEventListener('visibilitychange', async () => {
   if (/^#\/(day|build|client|clients|invite)\b/.test(location.hash) || document.querySelector('.sheet-bg')) return;
   const c = readCache(); if (c && c.dirty) return;
   const before = JSON.stringify(S.programs);
-  await loadUserData();
-  if (JSON.stringify(S.programs) !== before) route();
+  const curBefore = S.settings.currentProgram;
+  await loadUserData(); await coachApplyCurrent();
+  if (JSON.stringify(S.programs) !== before || S.settings.currentProgram !== curBefore) route();
 });
 function save() {
   if (typeof VIEWING !== 'undefined' && VIEWING) return;  // showing a client's training (read-only)
@@ -719,6 +720,7 @@ async function afterLogin() {
   view.innerHTML = '<div class="empty"><div class="spinner" role="status" aria-label="Loading"></div>Loading your training…</div>';
   await loadUserData();
   await coachRefreshMe();
+  await coachApplyCurrent();
   const inv = localStorage.getItem(INVITE_KEY);
   if (inv && !location.hash.startsWith('#/invite/')) location.hash = '#/invite/' + inv;
   if (!location.hash || location.hash === '#') location.hash = '#/';
@@ -1316,7 +1318,7 @@ function programMenu(pid) {
     </div>`);
   document.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => {
     const a = b.dataset.m; close();
-    if (a === 'current') { S.settings.currentProgram = pid; save(); route(); }
+    if (a === 'current') { S.settings.currentProgram = pid; S.settings.currentSetAt = new Date().toISOString(); save(); route(); }
     else if (a === 'edit') location.hash = '#/build/' + encodeURIComponent(pid);
     else if (a === 'export') openExport({ pid, scope: 'program' });
     else if (a === 'delete') deleteProgram(pid);
@@ -1340,7 +1342,7 @@ function importData(obj) {
   // Add new history; refresh entries that came from an earlier import (never overwrite what the user typed)
   for (const [k, e] of Object.entries(obj.logs || {})) if (!S.logs[k] || S.logs[k].imported) { if (!S.logs[k]) addedL++; S.logs[k] = e; }
   for (const [k, d] of Object.entries(obj.done || {})) if (!S.done[k]) S.done[k] = d;
-  if (newProgram) S.settings.currentProgram = [...obj.programs].sort((a, b) => b.order - a.order)[0].id;
+  if (newProgram) { S.settings.currentProgram = [...obj.programs].sort((a, b) => b.order - a.order)[0].id; S.settings.currentSetAt = new Date().toISOString(); }
   save();
   const one = obj.programs.length === 1 ? styleOf(prog(obj.programs[0].id)) : null;
   toast(`Imported ${obj.programs.length} program${obj.programs.length > 1 ? 's' : ''}${addedL ? ` and ${addedL} history entries` : ''}${one ? `. Looks like ${one.label}` : ''}`);
@@ -1435,7 +1437,7 @@ document.addEventListener('click', ev => {
     case 'pick-timer-sound': pickTimerSound(); break;
     case 'log-bw': logBodyweight(); break;
     case 'del-bw': if (confirm('Delete this weight entry?')) { S.bodyweight = S.bodyweight.filter(b => b.date !== t.dataset.date); save(); renderAccount(); } break;
-    case 'set-current': S.settings.currentProgram = t.dataset.id; save(); renderAccount(); break;
+    case 'set-current': S.settings.currentProgram = t.dataset.id; S.settings.currentSetAt = new Date().toISOString(); save(); renderAccount(); break;
     case 'del-program': deleteProgram(t.dataset.id); break;
     case 'style-info': openStyleInfo(t.dataset.id); break;
     case 'export': exportBackup(); break;
@@ -1463,7 +1465,7 @@ function openProgramPicker() {
     }).join('')}</div>
     <div class="grid2" style="margin-top:14px"><button class="btn secondary" data-close data-act="new-program">+ Create program</button><button class="btn secondary" data-close data-act="edit-program" data-id="${esc(cur.id)}">Edit ${esc(cur.name)}</button></div>`);
   document.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
-    S.settings.currentProgram = b.dataset.pick; save(); close(); renderHome(); window.scrollTo(0, 0);
+    S.settings.currentProgram = b.dataset.pick; S.settings.currentSetAt = new Date().toISOString(); save(); close(); renderHome(); window.scrollTo(0, 0);
   }));
 }
 document.addEventListener('input', ev => {

@@ -165,11 +165,33 @@ function clientGlance(state) {
     return { last, week, prs, cur, curKnown, wk, programs: S.programs.length };
   });
 }
+// Current program can be set by either side; the most recent choice wins.
+const timeOf = t => { const n = t ? new Date(t).getTime() : 0; return isNaN(n) ? 0 : n; };
+function trainerPick(links) {  // newest current-program choice a trainer made on these links
+  return links.filter(l => l.status === 'active' && l.current_program && l.current_set_at)
+    .sort((a, b) => timeOf(b.current_set_at) - timeOf(a.current_set_at))[0] || null;
+}
 async function loadClientCached(uid, force) {
   const c = Coach.clients[uid];
   if (c && !force && Date.now() - c.at < 60000) return c;
   const r = await Backend.loadClient(uid);
+  const l = trainerPick((Coach.links || []).filter(x => x.role === 'trainer' && x.other === uid));
+  const st = r.state.settings || {};
+  if (l && timeOf(l.current_set_at) > timeOf(st.currentSetAt) && r.state.programs.some(p => p.id === l.current_program))
+    r.state.settings = { ...st, currentProgram: l.current_program, currentSetAt: l.current_set_at };
   return (Coach.clients[uid] = { ...r, at: Date.now() });
+}
+// Client side: apply a trainer's choice if it's newer than mine
+async function coachApplyCurrent() {
+  if (!Backend.remote) return;
+  try { await coachLoadLinks(); } catch (e) { return; }
+  const l = trainerPick(Coach.links.filter(x => x.role === 'client'));
+  if (!l || timeOf(l.current_set_at) <= timeOf(S.settings.currentSetAt)) return;
+  const p = prog(l.current_program); if (!p) return;  // that program isn't on this phone (yet)
+  const changed = S.settings.currentProgram !== p.id;
+  S.settings.currentProgram = p.id; S.settings.currentSetAt = new Date(l.current_set_at).toISOString();
+  save();
+  if (changed) setTimeout(() => toast(`${firstName(l.otherName) || 'Your trainer'} set your current program: ${p.name}`), 300);
 }
 
 // ---------- #/clients (trainer)
@@ -268,6 +290,7 @@ async function renderClient(uid) {
       <div class="card flush">${progs.length ? progs.map(x => { const mine = x.from && x.from.id === Backend.user().id;
         return `<div class="list-item"><div class="grow"><div style="font-weight:600">${esc(x.name)} ${curPill(x.id)}</div>
           <div class="muted small">${x.kind === 'single' ? 'One-off workout' : `${esc(styleOf(x).short)} · ${programWeeksDone(x)}/${x.weeks || 5} weeks done`} · ${mine ? 'assigned by you' : x.from ? 'from ' + esc(x.from.name || 'a trainer') : 'their own'}</div></div>
+          ${x.id === curId && g.curKnown || x.kind === 'single' ? '' : `<button class="chip" data-cact="client-current" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">Make current</button>`}
           ${mine ? `<button class="chip" data-cact="client-edit" data-uid="${esc(uid)}" data-pid="${esc(x.id)}">${icon('pencil', 14)}Edit</button>` : ''}</div>`; }).join('')
         : `<div class="muted small" style="padding:14px 0">${esc(firstName(l.otherName) || 'They')} has no programs yet. Assign one and it appears on their phone.</div>`}</div>
       <div class="section"><span class="eyebrow">Program progress</span>${p ? `<button class="link-btn small" data-cact="client-pdf" data-uid="${esc(uid)}">${icon('share', 14)} Summary PDF</button>` : ''}</div>
@@ -405,11 +428,22 @@ document.addEventListener('click', async ev => {
   else if (a === 'client-pdf') clientPdf(t.dataset.uid, true);
   else if (a === 'client-report') clientPdf(t.dataset.uid, false);
   else if (a === 'assign') assignProgram(t.dataset.uid);
+  else if (a === 'client-current') {
+    const uid = t.dataset.uid, c = Coach.clients[uid], p = c && c.state.programs.find(x => x.id === t.dataset.pid);
+    if (!p) return;
+    t.disabled = true;
+    try {
+      await Backend.setClientCurrent(uid, p.id);
+      await coachLoadLinks(); delete Coach.clients[uid]; clientUi.pid = p.id;
+      toast(`${p.name} is now their current program. Their app switches when they open it`);
+      renderClient(uid);
+    } catch (e) { t.disabled = false; coachErr(e); }
+  }
   else if (a === 'client-edit') editClientProgram(t.dataset.uid, t.dataset.pid);
   else if (a === 'news-start' || a === 'news-ok') {
     const p = prog(t.dataset.pid); if (!p) return;
     markSeen(p.id, p.trainerAt);
-    if (a === 'news-start') { S.settings.currentProgram = p.id; save(); toast(`${p.name} is now your current program`); }
+    if (a === 'news-start') { S.settings.currentProgram = p.id; S.settings.currentSetAt = new Date().toISOString(); save(); toast(`${p.name} is now your current program`); }
     route();
   }
 });

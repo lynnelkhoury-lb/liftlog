@@ -148,7 +148,7 @@ const Backend = (() => {
     },
     async coachLinks() {  // every link I'm part of (pending ones I created, active and ended), with the other person's name
       const me = user().id;
-      const links = await sb('/rest/v1/coach_links?select=id,trainer_id,client_id,created_by,invite_code,status,share_profile,created_at,accepted_at&status=neq.ended&order=created_at.desc');
+      const links = await sb('/rest/v1/coach_links?select=*&status=neq.ended&order=created_at.desc');  // * : newer columns appear once their migration runs
       const others = [...new Set(links.map(l => l.trainer_id === me ? l.client_id : l.trainer_id).filter(Boolean))];
       const names = others.length ? await sb(`/rest/v1/profiles?select=id,display_name&id=in.(${others.join(',')})`) : [];
       const nameOf = id => (names.find(n => n.id === id) || {}).display_name || '';
@@ -183,7 +183,8 @@ const Backend = (() => {
       const pos = id => { const i = programOrder.indexOf(id); return i < 0 ? 1e9 : i; };
       const programs = prows.map(r => r.data).sort((a, b) => pos(a.id) - pos(b.id));
       const state = { ...(shared ? rest : {}), programs, logs: { ...looseLogs }, done: { ...looseDone } };
-      if (typeof current === 'string' && current) state.settings = { ...(state.settings || {}), currentProgram: current };
+      const cur = Array.isArray(current) ? current[0] : typeof current === 'string' ? { program: current } : null;
+      if (cur && cur.program) state.settings = { ...(state.settings || {}), currentProgram: cur.program, currentSetAt: cur.set_at || '' };
       for (const r of lrows) { Object.assign(state.logs, r.data.logs || {}); Object.assign(state.done, r.data.done || {}); }
       const times = [...urows, ...prows, ...lrows].map(r => r.updated_at).sort();
       return { state, shared, updatedAt: times[times.length - 1] || null };
@@ -194,6 +195,9 @@ const Backend = (() => {
       const id = await programUuid(prog.id, uid);
       await sb('/rest/v1/programs?on_conflict=id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: { id, owner_id: uid, data: prog, updated_at: new Date().toISOString() } });
+    },
+    async setClientCurrent(uid, program) {
+      await sb('/rest/v1/rpc/set_client_current_program', { method: 'POST', body: { athlete: uid, program } });
     },
     async deleteData() {
       const me = user().id;
@@ -293,7 +297,7 @@ const Backend = (() => {
   };
   // trainer features need the cloud (two people, two accounts)
   const needsCloud = async () => { throw new ApiError('Trainer features need cloud sync (not available in demo mode).'); };
-  for (const k of ['updateMyProfile', 'coachLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient', 'saveClientProgram']) demo[k] = needsCloud;
+  for (const k of ['updateMyProfile', 'coachLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient', 'saveClientProgram', 'setClientCurrent']) demo[k] = needsCloud;
   demo.myProfile = async () => ({ id: user().id, display_name: user().name || '', is_trainer: false });
 
   return { remote, user, ApiError, ...(remote ? supa : demo) };
