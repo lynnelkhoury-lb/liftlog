@@ -479,18 +479,24 @@ a.client-card:active { transform: scale(.99); }
 .mx-pr { font-style: normal; margin-left: 4px; font: 700 10px var(--font); color: var(--accent-ink); background: var(--accent); border-radius: 4px; padding: 1px 4px; vertical-align: 1px; }
 .mx tr.mx-day td { background: var(--surface-2); text-align: left; padding: 6px 8px; position: static; }
 .mx tr.mx-day span { position: sticky; left: 8px; font: 600 11px var(--font); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-.clients-grid { display: block; }
-@media (min-width: 960px) {
-  body.wide main { max-width: 1180px; padding-left: 28px; padding-right: 28px; }
-  body.wide .clients-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
-  body.wide .clients-grid a.client-card { margin-bottom: 0; }
-  body.wide .cl-cols { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 24px; align-items: start; }
+/* Trainer pages flow with the window: no fixed breakpoints for the grid, so resizing reflows smoothly */
+body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); padding-right: clamp(16px, 3vw, 32px); }
+.clients-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.clients-grid a.client-card { margin-bottom: 0; }
+@media (min-width: 900px) {  /* room for two columns: profile + recent on the left, programs + progress on the right */
+  body.wide .cl-cols { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr); grid-template-rows: auto 1fr; column-gap: clamp(16px, 2.5vw, 32px); align-items: start; }
   body.wide .cl-prof { grid-column: 1; grid-row: 1; }
   body.wide .cl-recent { grid-column: 1; grid-row: 2; }
   body.wide .cl-main { grid-column: 2; grid-row: 1 / span 2; }
 }
+/* Program row buttons follow the width of their own list (not the window): stacked when tight, in a row when there's room */
+.cl-main, .cl-prof, .cl-recent { container-type: inline-size; min-width: 0; }
 .trainer-news { border-color: var(--accent); margin: 12px 0 4px; }
 .pl-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; flex: none; width: 104px; }
 .pl-actions:empty { display: none; }
 .pl-actions .chip { justify-content: center; min-height: 34px; padding: 0 8px; font-size: 13px; gap: 4px; }
 .chip.danger-chip { color: var(--danger); }
+@container (min-width: 560px) {
+  .pl-actions { flex-direction: row; width: auto; align-items: center; }
+  .pl-actions .chip { min-width: 96px; }
+}
