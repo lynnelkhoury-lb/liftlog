@@ -117,10 +117,15 @@ function summaryCSV(data) {
   });
   return '\ufeff' + out.map(r => r.map(q).join(',')).join('\r\n');
 }
+// on-screen report header: same black band and lime mark as the PDF
+function rpHead(kind, title, gen) {
+  return `<div class="rp-band"><div class="rp-logo">${ICON_LOGO}</div><div class="grow"><b>Lift Log</b><span>${esc(kind)}</span></div>
+      <div class="rp-who">${S.profile.name ? `<b>${esc(S.profile.name)}</b>` : ''}<span>Generated ${esc(gen)}</span></div></div>
+    <h1 class="rp-title">${esc(title)}</h1>`;
+}
 function summaryHTML(data) {
   const gen = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-  return `<div class="rp-head"><div><div class="rp-brand">Lift Log · program summary</div><h1>${esc(data.title)}</h1>
-      <div class="rp-meta">${S.profile.name ? esc(S.profile.name) + ' · ' : ''}Generated ${esc(gen)}</div></div></div>
+  return `${rpHead('program summary', data.title, gen)}
     ${summaryMatrix(data).map(m => {
       let day = null;
       return `<section class="rp-group"><h2>${esc(m.p.name)}</h2><div class="rp-meta">${esc(styleOf(m.p).label)}${m.p.rules ? ' · ' + esc(m.p.rules) : ''}</div>
@@ -193,8 +198,7 @@ function exportCSV(data) {
 function reportHTML(data) {
   const sum = progressSummary(data);
   const gen = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
-  return `<div class="rp-head"><div><div class="rp-brand">Lift Log · training report</div><h1>${esc(data.title)}</h1>
-      <div class="rp-meta">${S.profile.name ? esc(S.profile.name) + ' · ' : ''}Generated ${esc(gen)}</div></div></div>
+  return `${rpHead('training report', data.title, gen)}
     ${data.groups.length ? '' : '<p>Nothing logged in this range yet.</p>'}
     ${data.groups.map(g => { const st = styleOf(g.p);
       return `<section class="rp-group"><h2>${esc(g.label)}</h2><div class="rp-meta">${esc(st.label)}${g.p.rules ? ' · ' + esc(g.p.rules) : ''}</div>
