@@ -31,3 +31,16 @@ Import `starter-data.json` once (Account → Programs → Import) — easiest fr
 - Tick a day done (circle on the Workout tab, or "Mark day as done" at the bottom of a day). When every
   day of a week is done (abs finishers included), the week is marked complete automatically.
 - New program from the trainer: drop the PDF in this folder and ask Claude Code to add it; import the file it makes.
+
+## Live and staging
+
+| | Branch | Address | Database |
+|---|---|---|---|
+| **Live** | `main` | https://lynnelkhoury-lb.github.io/liftlog/ | live Supabase project |
+| **Staging** | `dev` | https://lynnelkhoury-lb.github.io/liftlog/staging/ | separate test Supabase project (demo mode until set in `app/config.js`) |
+
+- New work happens on `dev` (or a short branch merged into `dev`). Every push to `main` or `dev` republishes both copies.
+- Running the app on `localhost` always uses staging, so local testing never touches live data.
+- Staging shows a red **STAGING** label and keeps its own browser storage and offline cache.
+- Database changes live in `supabase/migrations/` (numbered). Run each one on staging first; run it on live only when releasing.
+- Release: merge `dev` into `main` (pull request), run any new migrations on the live project, then tag the release (`v1.1`, …). `v1.0` is the last version before trainer accounts, for rollback.
