@@ -532,6 +532,8 @@ body.wide main { max-width: 1180px; padding-left: clamp(16px, 3vw, 32px); paddin
 .missed-card { border-color: rgba(240, 145, 58, .45); }
 .chips-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
 .link-btn.tiny { font-size: 12px; padding: 0; min-height: 0; }
+.link-btn.danger-link { color: #ff8589; }
+.past-item { opacity: .85; }
 @container (min-width: 560px) {
   .pl-actions { flex-direction: row; width: auto; align-items: center; }
   .pl-actions .chip { min-width: 96px; }

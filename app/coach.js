@@ -42,7 +42,36 @@ async function coachRefreshMe() {
 }
 async function coachLoadLinks() {
   Coach.links = Backend.remote ? await Backend.coachLinks() : [];
+  Coach.past = Backend.remote ? await Backend.pastLinks().catch(() => []) : [];
+  rememberPeople(Coach.links);
   return Coach.links;
+}
+// History: names of people I've worked with, kept in my own data (their profile is private once a link ends)
+function rememberPeople(links) {
+  if (typeof VIEWING !== 'undefined' && VIEWING) return;
+  const book = S.settings.people = S.settings.people || {}; let changed = false;
+  for (const l of links) if (l.status === 'active' && l.other && l.otherName && book[l.other] !== l.otherName) { book[l.other] = l.otherName; changed = true; }
+  if (changed) save();
+}
+const personName = uid => (S.settings.people || {})[uid] || '';
+const monthYear = t => { try { return new Date(t).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }); } catch (e) { return ''; } };
+// past links grouped per person (skipping anyone I'm linked with again now)
+function pastPeople(role) {
+  const now = new Set((Coach.links || []).filter(l => l.role === role && l.status !== 'ended').map(l => l.other));
+  const by = {};
+  for (const l of Coach.past || []) {
+    if (l.role !== role || now.has(l.other)) continue;
+    (by[l.other] = by[l.other] || { uid: l.other, name: personName(l.other), periods: [] }).periods.push({ from: l.accepted_at || l.created_at, to: l.ended_at });
+  }
+  return Object.values(by).sort((a, b) => String(b.periods[0].to).localeCompare(String(a.periods[0].to)));
+}
+const periodText = ps => ps.map(x => `${monthYear(x.from)} – ${monthYear(x.to)}`).join(', ');
+// Trainer's program library: a copy of every program they write for a client (programs only, never the client's workouts)
+function libSave(p, t) {
+  S.library = (S.library || []).filter(x => !(x.id === p.id && x.lib && x.lib.uid === t.uid));
+  const c = JSON.parse(JSON.stringify(p)); delete c.removedByTrainer;
+  c.lib = { uid: t.uid, name: t.name || personName(t.uid) || '', at: new Date().toISOString() };
+  S.library.unshift(c); save();
 }
 
 // ---------- invites
@@ -141,6 +170,11 @@ async function coachFillAccount() {
         <button class="chip" data-cact="share-invite" data-code="${esc(l.invite_code)}" data-as="client">Send again</button>
         <button class="icon-btn del-btn" data-cact="cancel-invite" data-id="${esc(l.id)}" aria-label="Cancel invite">${icon('x', 18)}</button></div>`).join('')}
     ${!active.length && !pending.length ? '<div class="muted small" style="padding:14px 0 4px">Invite your trainer so they can follow your workouts and progress. They only see your training, and you can remove them any time.</div>' : ''}
+    ${pastPeople('client').map(x => { const n = S.programs.filter(p => p.from && p.from.id === x.uid).length;
+      return `<div class="list-item past-item"><div class="avatar" style="width:40px;height:40px;font-size:14px">${esc(initialsOf(x.name || '?'))}</div>
+        <div class="grow"><div style="font-weight:600">${esc(x.name || 'A past trainer')} <span class="pill neutral">Past trainer</span></div>
+          <div class="muted small">${esc(periodText(x.periods))} · ${n ? `${n} program${n === 1 ? '' : 's'} from them, still yours` : 'no programs from them'}</div></div>
+        <button class="chip" data-cact="invite" data-as="client">Invite again</button></div>`; }).join('')}
     <div class="row" style="gap:8px;padding:12px 0;flex-wrap:wrap">
       <button class="chip on" data-cact="invite" data-as="client">${icon('plus', 16)}Invite my trainer</button>
       <button class="chip" data-cact="enter-code">I have an invite</button></div>
@@ -279,7 +313,19 @@ async function renderClients() {
         <div class="grow"><div style="font-weight:600">Client invite</div><div class="muted small">Sent ${esc(agoText(l.created_at.slice(0, 10)))} · not opened yet</div></div>
         <button class="chip" data-cact="share-invite" data-code="${esc(l.invite_code)}" data-as="trainer">Send again</button>
         <button class="icon-btn del-btn" data-cact="cancel-invite" data-id="${esc(l.id)}" aria-label="Cancel invite">${icon('x', 18)}</button></div>`).join('')}</div>` : ''}
+    ${pastClientsSection()}
     <div class="row" style="justify-content:center;margin-top:14px"><button class="link-btn small" data-cact="enter-code">I have an invite from a client</button></div>`;
+}
+
+function pastClientsSection() {
+  const past = pastPeople('trainer'); if (!past.length) return '';
+  return `<div class="section"><span class="eyebrow">Past clients</span></div><div class="card flush">
+    ${past.map(x => { const progs = (S.library || []).filter(p => p.lib && p.lib.uid === x.uid);
+      return `<div class="list-item past-item"><div class="avatar" style="width:40px;height:40px;font-size:14px">${esc(initialsOf(x.name || '?'))}</div>
+        <div class="grow"><div style="font-weight:600">${esc(x.name || 'A past client')}</div>
+          <div class="muted small">${esc(periodText(x.periods))}</div>
+          ${progs.length ? `<div class="muted small">Programs you wrote: ${progs.map(p => esc(p.name)).join(', ')}</div>` : ''}</div></div>`; }).join('')}
+    <div class="muted small" style="padding:10px 0 12px">Their training is private now. Programs you wrote for them stay in your library: assign one to anyone from <b>Assign a program</b>.</div></div>`;
 }
 
 // ---------- #/client/<id> (trainer): one client's training
@@ -288,7 +334,7 @@ async function renderClient(uid) {
   coachWide(true); setTab('clients'); setTitle('Client', '#/clients');
   if (!Coach.links) { try { await coachLoadLinks(); } catch (e) { /* shown below */ } }
   const l = (Coach.links || []).find(x => x.role === 'trainer' && x.other === uid && x.status === 'active');
-  if (!l) { view.innerHTML = '<div class="card empty">This client is not linked with you (any more).</div>'; return; }
+  if (!l) { view.innerHTML = '<div class="card empty">This client is not linked with you (any more).<div style="height:10px"></div><a class="btn secondary" href="#/clients">Back to clients</a></div>'; return; }
   if (!Coach.clients[uid]) view.innerHTML = '<div class="empty"><div class="spinner" role="status" aria-label="Loading"></div>Loading their training…</div>';
   let d;
   try { d = await loadClientCached(uid); } catch (e) { view.innerHTML = '<div class="card empty">Could not load their training. Check your connection.</div>'; return; }
@@ -354,7 +400,9 @@ async function renderClient(uid) {
       </div></div>
       <div class="row" style="justify-content:center;margin:18px 0 6px;gap:8px">
         <button class="link-btn small" data-cact="client-refresh" data-uid="${esc(uid)}">Refresh</button>
-        <button class="link-btn small" data-cact="client-report" data-uid="${esc(uid)}">Full report PDF</button></div>`;
+        <button class="link-btn small" data-cact="client-report" data-uid="${esc(uid)}">Full report PDF</button></div>
+      <div class="row" style="justify-content:center;margin:4px 0 10px">
+        <button class="link-btn small danger-link" data-cact="stop-coaching" data-uid="${esc(uid)}" data-id="${esc(l.id)}">Stop coaching ${esc(firstName(l.otherName) || 'this client')}</button></div>`;
   });
   view.innerHTML = html;
 }
@@ -391,6 +439,7 @@ function editableCopy(p) {
 }
 function assignProgram(uid) {
   const t = clientTarget(uid), mine = S.programs.filter(p => p.kind !== 'single');
+  const lib = (S.library || []).filter(p => p.kind !== 'single');
   const close = sheet(`<h2 style="margin-bottom:4px">Assign a program</h2>
     <div class="muted small" style="margin-bottom:14px">It appears in ${esc(firstName(t.name) || 'their')}’s Programs. You can edit it later; they can too.</div>
     <div class="stack">
@@ -398,6 +447,8 @@ function assignProgram(uid) {
       <button class="btn secondary" data-as="import">${icon('fileText', 18)} Import a PDF or Excel sheet</button>
       ${mine.length ? `<div class="eyebrow" style="margin:10px 0 2px">Or copy one of your programs</div>
         ${mine.map(p => `<button class="btn secondary" style="justify-content:flex-start;text-align:left" data-as="copy" data-pid="${esc(p.id)}">${esc(p.name)}<span class="muted small" style="margin-left:auto">${esc(styleOf(p).short)}</span></button>`).join('')}` : ''}
+      ${lib.length ? `<div class="eyebrow" style="margin:10px 0 2px">Or reuse one you wrote for a client</div>
+        ${lib.map((p, i) => `<button class="btn secondary" style="justify-content:flex-start;text-align:left" data-as="lib" data-i="${i}">${esc(p.name)}<span class="muted small" style="margin-left:auto">for ${esc(firstName(p.lib.name) || 'a client')}</span></button>`).join('')}` : ''}
     </div>`);
   document.querySelectorAll('.sheet [data-as]').forEach(b => b.addEventListener('click', () => {
     close();
@@ -406,12 +457,12 @@ function assignProgram(uid) {
     let p;
     if (a === 'build') p = { id: '', name: '', weeks: 5, rules: '', variants: [{ fromWeek: 1, label: '', days: [blankDay(1)] }] };
     else {
-      p = editableCopy(prog(b.dataset.pid));
-      ['id', 'order', 'addedAt', 'sessions', 'from', 'trainerAt', 'assignedAt'].forEach(k => delete p[k]);
+      p = editableCopy(a === 'lib' ? lib[+b.dataset.i] : prog(b.dataset.pid));
+      ['id', 'order', 'addedAt', 'sessions', 'from', 'trainerAt', 'assignedAt', 'lib', 'schedule', 'removedByTrainer'].forEach(k => delete p[k]);
       p.source = 'From ' + myCoachName();
     }
     draft = { key: 'client-new', isNew: true, single: false, vi: 0, p, target: t,
-      notice: a === 'copy' ? 'A copy of your program. Adjust it for them, then tap Send.' : '' };
+      notice: a === 'copy' || a === 'lib' ? 'A copy of your program. Adjust it for them, then tap Send.' : '' };
     location.hash = '#/build/client-new';
   }));
 }
@@ -443,6 +494,7 @@ async function coachSaveDraft(d) {
     await Backend.saveClientProgram(t.uid, p);
   }
   catch (e) { if (isNew) p.id = ''; if (btn) btn.disabled = false; return coachErr(e); }
+  libSave(p, t);
   draft = null; delete Coach.clients[t.uid]; clientUi.pid = p.id;
   toast(isNew ? `Sent to ${firstName(t.name) || 'your client'}` : 'Changes saved. They see them next time they open the app');
   location.hash = t.back;
@@ -483,6 +535,7 @@ async function trainerProgramDates(uid, pid) {
       const np = { ...base, trainerAt: new Date().toISOString() };
       if (sched) { np.schedule = sched; np.weeks = weeks; } else delete np.schedule;
       await Backend.saveClientProgram(uid, np);
+      libSave(np, clientTarget(uid));
       delete Coach.clients[uid]; toast(sched ? `Dates saved: ${fmtRange(sched.start, sched.end)}` : 'Dates removed'); renderClient(uid);
     } catch (e) { coachErr(e); return false; }
   }, clientTarget(uid).name);
@@ -569,6 +622,12 @@ document.addEventListener('click', async ev => {
   else if (a === 'client-report') clientPdf(t.dataset.uid, false);
   else if (a === 'assign') assignProgram(t.dataset.uid);
   else if (a === 'client-dates') trainerProgramDates(t.dataset.uid, t.dataset.pid);
+  else if (a === 'stop-coaching') {
+    const uid = t.dataset.uid, who = clientTarget(uid).name || 'this client', fn = firstName(who) || 'They';
+    if (!(await askUser(`${fn} keeps all their programs and workouts, including the ones you wrote. You stop seeing their training straight away. The programs you wrote for them stay in your library. They can invite you again later.`,
+      { ok: 'Stop coaching', danger: true, title: `Stop coaching ${who}?` }))) return;
+    try { await Backend.endLink(t.dataset.id); delete Coach.clients[uid]; await coachLoadLinks(); toast(`You no longer coach ${who}`); location.hash = '#/clients'; } catch (e) { coachErr(e); }
+  }
   else if (a === 'client-remove') removeClientProgram(t.dataset.uid, t.dataset.pid);
   else if (a === 'clients-refresh') { Coach.clients = {}; renderClients(); }
   else if (a === 'client-current') {

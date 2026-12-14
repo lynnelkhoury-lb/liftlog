@@ -167,6 +167,11 @@ const Backend = (() => {
     async cancelInvite(id) { await sb(`/rest/v1/coach_links?id=eq.${id}`, { method: 'DELETE' }); },
     async inviteInfo(code) { const r = await sb('/rest/v1/rpc/invite_info', { method: 'POST', body: { code } }); return r[0] || null; },
     async acceptInvite(code) { return sb('/rest/v1/rpc/accept_coach_invite', { method: 'POST', body: { code } }); },
+    async pastLinks() {  // links that ended (names come from the app's own address book: profiles stay private after a link ends)
+      const me = user().id;
+      const links = await sb('/rest/v1/coach_links?select=*&status=eq.ended&order=ended_at.desc');
+      return links.filter(l => l.client_id).map(l => { const role = l.trainer_id === me ? 'trainer' : 'client'; return { ...l, role, other: role === 'trainer' ? l.client_id : l.trainer_id }; });
+    },
     async endLink(link) { await sb('/rest/v1/rpc/end_coach_link', { method: 'POST', body: { link } }); },
     async setSharing(link, share) { await sb('/rest/v1/rpc/set_link_sharing', { method: 'POST', body: { link, share } }); },
     // A client's training, read-only (the database only allows this while the link is active).
@@ -309,7 +314,7 @@ const Backend = (() => {
   };
   // trainer features need the cloud (two people, two accounts)
   const needsCloud = async () => { throw new ApiError('Trainer features need cloud sync (not available in demo mode).'); };
-  for (const k of ['updateMyProfile', 'coachLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient', 'saveClientProgram', 'setClientCurrent', 'getClientProgram']) demo[k] = needsCloud;
+  for (const k of ['updateMyProfile', 'coachLinks', 'pastLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient', 'saveClientProgram', 'setClientCurrent', 'getClientProgram']) demo[k] = needsCloud;
   demo.myProfile = async () => ({ id: user().id, display_name: user().name || '', is_trainer: false });
 
   return { remote, user, ApiError, ...(remote ? supa : demo) };
