@@ -136,6 +136,55 @@ const Backend = (() => {
       };
       return (saveChain = saveChain.then(run, run));
     },
+    // ---------------------------------------------------------------- trainers & clients
+    // A coach_links row joins a trainer and a client. Either side creates an invite (its own id set,
+    // the other side empty); whoever opens the link and accepts fills the empty side.
+    async myProfile() {
+      const r = await sb(`/rest/v1/profiles?select=id,display_name,is_trainer&id=eq.${user().id}`);
+      return r[0] || { id: user().id, display_name: '', is_trainer: false };
+    },
+    async updateMyProfile(fields) {
+      await sb(`/rest/v1/profiles?id=eq.${user().id}`, { method: 'PATCH', body: fields, headers: { Prefer: 'return=minimal' } });
+    },
+    async coachLinks() {  // every link I'm part of (pending ones I created, active and ended), with the other person's name
+      const me = user().id;
+      const links = await sb('/rest/v1/coach_links?select=id,trainer_id,client_id,created_by,invite_code,status,share_profile,created_at,accepted_at&status=neq.ended&order=created_at.desc');
+      const others = [...new Set(links.map(l => l.trainer_id === me ? l.client_id : l.trainer_id).filter(Boolean))];
+      const names = others.length ? await sb(`/rest/v1/profiles?select=id,display_name&id=in.(${others.join(',')})`) : [];
+      const nameOf = id => (names.find(n => n.id === id) || {}).display_name || '';
+      return links.map(l => {
+        const role = l.trainer_id === me ? 'trainer' : 'client', other = role === 'trainer' ? l.client_id : l.trainer_id;
+        return { ...l, role, other, otherName: nameOf(other) };
+      });
+    },
+    async createInvite(as) {  // as = 'trainer' (inviting a client) or 'client' (inviting my trainer)
+      const me = user().id;
+      const r = await sb('/rest/v1/coach_links?select=id,invite_code', { method: 'POST', headers: { Prefer: 'return=representation' },
+        body: as === 'trainer' ? { trainer_id: me, created_by: me } : { client_id: me, created_by: me } });
+      return r[0];
+    },
+    async cancelInvite(id) { await sb(`/rest/v1/coach_links?id=eq.${id}`, { method: 'DELETE' }); },
+    async inviteInfo(code) { const r = await sb('/rest/v1/rpc/invite_info', { method: 'POST', body: { code } }); return r[0] || null; },
+    async acceptInvite(code) { return sb('/rest/v1/rpc/accept_coach_invite', { method: 'POST', body: { code } }); },
+    async endLink(link) { await sb('/rest/v1/rpc/end_coach_link', { method: 'POST', body: { link } }); },
+    async setSharing(link, share) { await sb('/rest/v1/rpc/set_link_sharing', { method: 'POST', body: { link, share } }); },
+    // A client's training, read-only (the database only allows this while the link is active).
+    // Their personal profile/bodyweight only comes back if they chose to share it.
+    async loadClient(uid) {
+      const [urows, prows, lrows] = await Promise.all([
+        sb(`/rest/v1/user_data?select=data,updated_at&user_id=eq.${uid}`),
+        sb(`/rest/v1/programs?select=id,data,updated_at&owner_id=eq.${uid}`),
+        sb(`/rest/v1/program_logs?select=program_id,data,updated_at&user_id=eq.${uid}`),
+      ]);
+      const shared = !!urows.length;
+      const { programOrder = [], logs: looseLogs = {}, done: looseDone = {}, ...rest } = (urows[0] && urows[0].data) || {};
+      const pos = id => { const i = programOrder.indexOf(id); return i < 0 ? 1e9 : i; };
+      const programs = prows.map(r => r.data).sort((a, b) => pos(a.id) - pos(b.id));
+      const state = { ...(shared ? rest : {}), programs, logs: { ...looseLogs }, done: { ...looseDone } };
+      for (const r of lrows) { Object.assign(state.logs, r.data.logs || {}); Object.assign(state.done, r.data.done || {}); }
+      const times = [...urows, ...prows, ...lrows].map(r => r.updated_at).sort();
+      return { state, shared, updatedAt: times[times.length - 1] || null };
+    },
     async deleteData() {
       const me = user().id;
       await sb(`/rest/v1/programs?owner_id=eq.${me}`, { method: 'DELETE' });
@@ -232,6 +281,10 @@ const Backend = (() => {
     },
     async deleteData() { localStorage.removeItem('liftlog:demo-data:' + user().id); },
   };
+  // trainer features need the cloud (two people, two accounts)
+  const needsCloud = async () => { throw new ApiError('Trainer features need cloud sync (not available in demo mode).'); };
+  for (const k of ['updateMyProfile', 'coachLinks', 'createInvite', 'cancelInvite', 'inviteInfo', 'acceptInvite', 'endLink', 'setSharing', 'loadClient']) demo[k] = needsCloud;
+  demo.myProfile = async () => ({ id: user().id, display_name: user().name || '', is_trainer: false });
 
   return { remote, user, ApiError, ...(remote ? supa : demo) };
 })();

@@ -44,6 +44,7 @@ const cacheKey = () => 'liftlog:cache:' + Backend.user().id;
 
 function readCache() { try { return JSON.parse(localStorage.getItem(cacheKey()) || 'null'); } catch (e) { return null; } }
 function writeCache(dirty) {
+  if (typeof VIEWING !== 'undefined' && VIEWING) return;
   const c = readCache() || {};
   try { localStorage.setItem(cacheKey(), JSON.stringify({ state: S, dirty, syncedAt: dirty ? c.syncedAt || null : S.updatedAt })); }
   catch (e) { toast('Phone storage is full — could not save offline copy'); }
@@ -64,6 +65,7 @@ async function loadUserData() {
   if (!S.profile.name && Backend.user().name) S.profile.name = Backend.user().name;
 }
 function save() {
+  if (typeof VIEWING !== 'undefined' && VIEWING) return;  // showing a client's training (read-only)
   S.updatedAt = new Date().toISOString();
   writeCache(true);
   setSync('pending');
@@ -603,6 +605,9 @@ function route() {
     case 'progress': return parts[1] ? renderExercise(parts[1]) : renderProgress();
     case 'account': return renderAccount();
     case 'build': return renderBuilder(parts[1]);
+    case 'clients': return renderClients();
+    case 'client': return renderClient(parts[1]);
+    case 'invite': return renderInvite(parts[1]);
     default: return programs().length ? renderHome() : renderEmpty();
   }
 }
@@ -696,6 +701,9 @@ async function onAuthSubmit(form) {
 async function afterLogin() {
   view.innerHTML = '<div class="empty"><div class="spinner" role="status" aria-label="Loading"></div>Loading your training…</div>';
   await loadUserData();
+  await coachRefreshMe();
+  const inv = localStorage.getItem(INVITE_KEY);
+  if (inv && !location.hash.startsWith('#/invite/')) location.hash = '#/invite/' + inv;
   if (!location.hash || location.hash === '#') location.hash = '#/';
   route();
 }
@@ -706,6 +714,7 @@ async function signOut() {
   localStorage.removeItem(cacheKey());
   await Backend.signOut();
   S = blank(); stopTimer(); location.hash = ''; showAuth('signin');
+  Coach.me = null; Coach.links = null; Coach.clients = {}; document.body.classList.remove('is-trainer');
 }
 
 // =====================================================================================
@@ -1096,6 +1105,8 @@ function renderAccount() {
         : '<div class="muted small" style="padding:14px 0">No entries yet. Log your weight to track it on the Progress tab.</div>'}
     </div>
 
+    ${coachAccountSection()}
+
     <div class="section"><span class="eyebrow">Programs</span><span class="row" style="gap:4px"><button class="link-btn small" data-act="new-program">+ New</button><button class="link-btn small" data-act="import">+ Import</button></span></div>
     <div class="card flush">
       ${programs().map(p => { const dup = programs().filter(x => x.name.trim().toLowerCase() === p.name.trim().toLowerCase()).length > 1;
@@ -1128,6 +1139,7 @@ function renderAccount() {
       <button class="btn danger" data-act="wipe">Delete all my training data</button>
     </div>
     <p class="faint tiny" style="text-align:center">Lift Log v2 · your data is private to your account</p>`;
+  coachFillAccount();
 }
 function sheet(html, onSubmit) {
   const bg = document.createElement('div'); bg.className = 'sheet-bg';
@@ -1599,5 +1611,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.ser
     if (r && r.error) return showAuth('signin', { type: 'err', text: r.error });
     if (r && r.type === 'recovery') return showAuth('newpass');
   } catch (e) { return showAuth('signin', { type: 'err', text: 'That link is invalid or expired. Please try again.' }); }
-  if (Backend.user()) await afterLogin(); else showAuth('signin');
+  const inv = location.hash.match(/^#\/invite\/([A-Za-z0-9]+)/);
+  if (inv) localStorage.setItem(INVITE_KEY, inv[1]);
+  if (Backend.user()) await afterLogin();
+  else showAuth(inv ? 'signup' : 'signin', inv ? { type: 'ok', text: 'You were invited to connect on Lift Log. Create an account (or sign in) to accept.' } : undefined);
 })();
