@@ -715,3 +715,16 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 .timer.work .timer-label { color: var(--accent); }
 .timer.work .timer-fill { background: var(--accent); }
 .timer.work.done .timer-time { color: var(--accent); }
+/* ---------- add a program (Workout tab) ---------- */
+.pdd-row { display: flex; gap: 8px; align-items: stretch; margin: 14px 0 4px; }
+.pdd-row .pdd { flex: 1; min-width: 0; margin: 0; }
+.pdd-add { flex: none; width: 60px; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--accent); display: grid; place-items: center; cursor: pointer; }
+.pdd-add:hover { background: var(--surface-2); }
+.pdd-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.add-opts { display: flex; flex-direction: column; gap: 8px; }
+.add-opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 14px; border: 0; border-radius: var(--radius-md); background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer; }
+.add-opt:hover, .add-opt:focus-visible { background: var(--surface-3); outline: none; }
+.add-opt .icon-tile { background: var(--accent-bg); color: var(--accent); }
+.add-opt b { display: block; font-size: 16px; font-weight: 600; }
+.add-opt small { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; }
+.add-opt > svg { color: var(--faint); flex: none; }

@@ -812,14 +812,24 @@ function currentSwitcher(shown) {
   const cur = all.filter(x => isCurrent(x.id)), rest = all.filter(x => !isCurrent(x.id));
   const item = x => `<button type="button" role="option" aria-selected="${x.id === shown.id}" class="pdd-item ${x.id === shown.id ? 'on' : ''}" data-act="view-current" data-id="${esc(x.id)}">
       <span class="grow"><b>${esc(x.name)}</b><small>${esc(programSub(x))}</small></span>${x.id === shown.id ? `<span class="pdd-check">${ICON_CHECK}</span>` : ''}</button>`;
-  return `<div class="pdd" id="progDD">
+  return `<div class="pdd-row"><div class="pdd" id="progDD">
     <button type="button" class="pdd-btn" data-act="prog-dd" aria-haspopup="listbox" aria-expanded="false" aria-controls="progDDList">
       <span class="grow"><small>${isCurrent(shown.id) ? 'Current program' : 'Viewing'}${all.length > 1 ? ` · ${all.length} programs` : ''}</small><b>${esc(shown.name)}</b></span>${CHEV_DOWN}</button>
     <div class="pdd-list" id="progDDList" role="listbox" aria-label="Your programs" hidden>
       ${cur.length ? `<div class="pdd-group">Current</div>${cur.map(item).join('')}` : ''}
       ${rest.length ? `<div class="pdd-group">Other programs</div>${rest.map(item).join('')}` : ''}
-      <div class="pdd-foot"><button type="button" class="pdd-link" data-act="open-programs">All programs</button><button type="button" class="pdd-link" data-act="new-program">+ New program</button></div>
-    </div></div>`;
+      <div class="pdd-foot"><button type="button" class="pdd-link" data-act="open-programs">All programs</button><button type="button" class="pdd-link" data-act="add-program">+ Add program</button></div>
+    </div></div>
+    <button type="button" class="pdd-add" data-act="add-program" aria-label="Add a program">${icon('plus', 22)}</button></div>`;
+}
+// Add a program: build one, or import a trainer's PDF / Excel (or a backup file)
+function openAddProgram() {
+  toggleProgDD(false);
+  sheet(`<h2 style="margin-bottom:4px">Add a program</h2><div class="muted small" style="margin-bottom:14px">It shows up in your program list on the Workout tab.</div>
+    <div class="add-opts">
+      <button class="add-opt" data-close data-act="new-program"><span class="icon-tile">${icon('pencil', 20)}</span><span class="grow"><b>Build your own</b><small>Weeks, workouts and exercises, step by step</small></span>${ICON_CHEV}</button>
+      <button class="add-opt" data-close data-act="import"><span class="icon-tile">${icon('fileText', 20)}</span><span class="grow"><b>Import a file</b><small>Your trainer’s PDF or Excel sheet, or a Lift Log backup</small></span>${ICON_CHEV}</button>
+    </div>`);
 }
 function toggleProgDD(open) {
   const dd = document.getElementById('progDD'); if (!dd) return;
@@ -1591,6 +1601,7 @@ document.addEventListener('click', async ev => {
     case 'set-current': setCurrent(t.dataset.id); save(); renderAccount(); break;
     case 'view-current': S.settings.currentProgram = t.dataset.id; save(); renderHome(); break;
     case 'prog-dd': toggleProgDD(); break;
+    case 'add-program': openAddProgram(); break;
     case 'del-program': deleteProgram(t.dataset.id); break;
     case 'style-info': openStyleInfo(t.dataset.id); break;
     case 'export': exportBackup(); break;
